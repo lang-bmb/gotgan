@@ -35,7 +35,7 @@ mod compat {
     #[effects(alloc)]
     fn by_contract(c: &tool::Compared, why: &mut String) -> String {
         why.push_str(c.why.as_str());
-        if c.verdict == "signature" || c.verdict == "weakened" {
+        if c.verdict == "signature" {
             return c.verdict.clone();
         }
         if c.effects == "weaker" || c.effects == "incomparable" {
@@ -44,6 +44,9 @@ mod compat {
             }
             why.push_str("it has an effect the old one does not declare");
             return String::from("weakened");
+        }
+        if c.verdict == "weakened" {
+            return c.verdict.clone();
         }
         if c.verdict == "same" {
             return String::from("same");

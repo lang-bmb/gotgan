@@ -280,8 +280,12 @@ judged 1 '"def":"span::name",.*"verdict":"signature",.*"why":"parameter 1: `u64`
 judged 1 '"def":"span::name",.*"verdict":"weakened",.*"why":".*it has an effect the old one does not declare"' effects 's/effects(alloc)/effects(io)/'
 judged 0 '"same":17,"compatible":1,' fewer_effects 's/effects(alloc)/effects(pure)/'
 judged 1 '"def":"span::pick","kind":"fn","verdict":"changed",.*"why":"its type parameters or their bounds differ"' bound 's/<T: Sized>/<T: Sized + Mark>/'
-# The compiler does not compare a contract that names a constant of the package.
-judged 1 '"def":"span::capped","kind":"fn","verdict":"undecided","compatible":false' undecided 's/a <= LIMIT,/a <= LIMIT, a <= 2000,/'
+# A contract that names a constant of the package is compared by its value.
+judged 0 '"def":"span::capped","kind":"fn","verdict":"compatible","compatible":true' capped 's/a <= LIMIT,/a <= LIMIT, a <= 2000,/'
+judged 1 '"def":"span::capped",.*"verdict":"weakened",.*"why":"new requires a <= 500, counterexample a = 501' capped_less 's/a <= LIMIT,/a <= LIMIT, a <= 500,/'
+# What the solver does not decide within its limit is not called compatible
+# (no cube is 3 modulo 7, so nothing is asked for here).
+judged 1 '"def":"span::capped","kind":"fn","verdict":"undecided","compatible":false' undecided 's/a <= LIMIT,/a <= LIMIT, a * a % 7 * a % 7 != 3,/'
 judged 1 '"def":"span::LIMIT","kind":"const","verdict":"changed"' const 's/LIMIT: u64 = 1000/LIMIT: u64 = 1001/'
 judged 1 '"def":"span::small","kind":"spec fn","verdict":"changed"' spec 's/x < 10$/x < 11/'
 judged 1 '"def":"span::Span","kind":"type","verdict":"changed"' field 's/hi: u64/top: u64/' 's/\.hi/.top/'
@@ -305,6 +309,9 @@ expect 0 '"defs":2,"same":2,.*"deps_changed":\["span"\],"ok":true' compat "$work
 # Function values: a bound's generated name does not count, what it asks does.
 edition user fn_moved 's/^    fn apply</    fn aaa<F: Fn(u8) -> u8>(f: F) -> u8 {\n        1\n    }\n\n    #[effects(pure)]\n&/'
 expect 0 '"defs":2,"same":2,"compatible":0,"added":1,' compat "$work/ed/base/user" "$work/ed/fn_moved/user"
+# A contract that changed in a package that takes function values is compared.
+edition user fn_better 's/ensures r >= a,/ensures r >= a, r >= 3,/'
+expect 0 '"def":"user::top","kind":"fn","verdict":"compatible","compatible":true' compat "$work/ed/base/user" "$work/ed/fn_better/user"
 edition user fn_bound 's/Fn(u64) -> u64/Fn(u64) -> u32/'
 expect 1 '"def":"user::apply","kind":"fn","verdict":"changed"' compat "$work/ed/base/user" "$work/ed/fn_bound/user"
 expect 2 'is the package `span` and .* is `user`' compat "$work/ed/base/span" "$work/ed/base/user"
