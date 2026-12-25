@@ -1,4 +1,4 @@
-#[summary("The commands of gotgan on a package: check, verify, test and build. Each one runs the compiler on the files of the package and of the closure of its dependencies, writes its results as JSONL rows on standard output and the compiler's messages on standard error, and gives 0 when the package passes, 1 when it fails and 2 when a case file cannot be read")]
+#[summary("The commands of gotgan on a package: check, verify, test and build (fmt is in format). Each one runs the compiler on the files of the package and of the closure of its dependencies, writes its results as JSONL rows on standard output and the compiler's messages on standard error, and gives 0 when the package passes, 1 when it fails and 2 when a case file cannot be read")]
 mod commands {
     #[summary("Adds s to v when v does not hold it")]
     #[effects(alloc)]
@@ -28,7 +28,7 @@ mod commands {
 
     #[summary("gotgan build: bmb build of the executable of bin (at most one) into target/gotgan/<name>, from the closure's files. A result row for it; gives whether it was built")]
     #[effects(alloc, io, nondet)]
-    fn build(dir: &str, p: &decl::Package, nodes: &[resolve::Node]) -> bool {
+    fn build(dir: &str, p: &decl::Package, nodes: &[resolve::Node], cache: &str) -> bool {
         let mut all: bool = true;
         if p.bin_names.len() == 0 {
             eprint_str("gotgan: build: the package declares no executable (bin)\n");
@@ -39,7 +39,7 @@ mod commands {
             let fs: Vec<String> = closure_files(nodes);
             let tdir: String = target(dir);
             let out: String = text::cat3(tdir.as_str(), "/", p.bin_names[b].as_str());
-            let built: bool = build_files(fs.as_slice(), out.as_str(), nodes);
+            let built: bool = build_files(fs.as_slice(), out.as_str(), nodes, cache);
             if !built {
                 all = false;
             }
@@ -53,10 +53,10 @@ mod commands {
         all
     }
 
-    #[summary("bmb build on files into the executable out: whether it was built; the compiler's diagnostics and unproved rows go to standard output, its messages to standard error")]
+    #[summary("bmb build on files into the executable out, with the cache directory cache (none when it is empty): whether it was built; the compiler's diagnostics and unproved rows go to standard output, its messages to standard error")]
     #[effects(alloc, io, nondet)]
-    fn build_files(files: &[String], out: &str, nodes: &[resolve::Node]) -> bool {
-        let w: Vec<String> = one("build");
+    fn build_files(files: &[String], out: &str, nodes: &[resolve::Node], cache: &str) -> bool {
+        let w: Vec<String> = cached("build", cache);
         let mut a: Vec<String> = args_with(w.as_slice(), files);
         a = args_with(a.as_slice(), two("-o", out).as_slice());
         let o: std::process::Output = tool::bmb(a.as_slice());
@@ -72,6 +72,33 @@ mod commands {
         hint(rs.as_slice(), nodes);
         tool::eprint_bytes(o.stderr.as_slice());
         o.status == 0
+    }
+
+    #[summary("The directory dir/.bmb-cache, where the compiler keeps what it proved between runs. It is made when it is missing, with a .gitignore that keeps all of it out of git; exits with 2 when it cannot be made")]
+    #[effects(alloc, io, nondet)]
+    fn cache_dir(dir: &str) -> String {
+        let c: String = text::cat2(dir, "/.bmb-cache");
+        let ignore: String = text::cat2(c.as_str(), "/.gitignore");
+        match std::fs::create_dir_all(c.as_str()) {
+            Ok(u) => {},
+            Err(e) => no_cache(c.as_str(), e.message.as_str()),
+        }
+        match std::fs::metadata(ignore.as_str()) {
+            Ok(m) => {},
+            Err(e) => match std::fs::write(ignore.as_str(), String::from("*\n").as_bytes()) { Ok(u) => {}, Err(w) => no_cache(ignore.as_str(), w.message.as_str()), },
+        }
+        c
+    }
+
+    #[summary("The compiler command command, with --cache cache unless cache is empty")]
+    #[effects(alloc)]
+    fn cached(command: &str, cache: &str) -> Vec<String> {
+        let mut v: Vec<String> = one(command);
+        if cache.len() > 0 {
+            v.push(String::from("--cache"));
+            v.push(String::from(cache));
+        }
+        v
     }
 
     #[summary("gotgan check: bmb fmt --check and bmb check on the files of the package and of its dependencies' closure, and on the files of each test suite's program (suite_files): the compiler reads them as one program, so a file is checked with the program it belongs to. The result row gives the number of units, of the dependencies' units and of test units, the packages reached, and whether each step passed")]
@@ -96,7 +123,7 @@ mod commands {
         }
         let ok: bool = fmt_ok && check_ok;
         if !fmt_ok {
-            eprint_str("gotgan: check: files not in normal form (bmb fmt writes the normal form)\n");
+            eprint_str("gotgan: check: files not in normal form (gotgan fmt writes the package's own files in it)\n");
         }
         let mut r: String = text::row("check");
         text::put_str(&mut r, "package", p.name.as_str());
@@ -250,6 +277,17 @@ mod commands {
             s.push_str(v[k].as_str());
         }
         s
+    }
+
+    #[summary("Ends gotgan with exit code 2 because path cannot be made in the cache directory, for the reason why")]
+    #[effects(io)]
+    fn no_cache(path: &str, why: &str) -> () {
+        eprint_str("gotgan: cannot make ");
+        eprint_str(path);
+        eprint_str(": ");
+        eprint_str(why);
+        eprint_str(" (--no-cache runs without it)\n");
+        std::process::exit(2);
     }
 
     #[summary("One argument")]
@@ -478,7 +516,7 @@ mod commands {
     #[summary("gotgan test: for each test suite, bmb build of the closure's files and the suite's test units into target/gotgan/<first test unit> (the build proves them first), then every case of its case files run through that program. A result row for each suite (cases passed and failed) and for each case that fails. Gives 0 when every case passes, 1 when a suite's program does not build or a case fails, 2 when a case file cannot be read or is not in the format")]
     #[effects(alloc, io, nondet)]
     #[uses(decl::suite_sound)]
-    fn test(dir: &str, p: &decl::Package, nodes: &[resolve::Node]) -> u8 {
+    fn test(dir: &str, p: &decl::Package, nodes: &[resolve::Node], cache: &str) -> u8 {
         let mut code: u8 = 0;
         if p.tests.len() == 0 {
             eprint_str("gotgan: test: the package declares no test suite\n");
@@ -490,7 +528,7 @@ mod commands {
             let tdir: String = target(dir);
             let first: String = p.tests[s].units[0].clone();
             let exe: String = text::cat3(tdir.as_str(), "/", first.as_str());
-            let built: bool = build_files(fs.as_slice(), exe.as_str(), nodes);
+            let built: bool = build_files(fs.as_slice(), exe.as_str(), nodes, cache);
             let mut passed: u64 = 0;
             let mut failed: u64 = 0;
             let mut readable: bool = true;
@@ -556,9 +594,9 @@ mod commands {
 
     #[summary("gotgan verify: bmb verify on the files of the package and its dependencies' closure, bmb query status on them for the escape hatches of each definition, and bmb reads for what each package uses. Fails when a definition is not proved, when any definition (the dependencies' and the standard library's included) has an escape hatch (assume, #[external_body]), a trust level assumed or external, or termination: unproved, or when a package of the closure does not declare exactly what its units use (declared_exactly). The result row gives the definitions proved (the package's, its dependencies' and the standard library's), the package's obligations and rlimit, the counts that must be 0, the standard library units the package's units reach and the packages it reaches")]
     #[effects(alloc, io, nondet)]
-    fn verify(p: &decl::Package, nodes: &[resolve::Node]) -> bool {
+    fn verify(p: &decl::Package, nodes: &[resolve::Node], cache: &str) -> bool {
         let fs: Vec<String> = closure_files(nodes);
-        let w: Vec<String> = one("verify");
+        let w: Vec<String> = cached("verify", cache);
         let o: std::process::Output = tool::bmb(args_with(w.as_slice(), fs.as_slice()).as_slice());
         tool::eprint_bytes(o.stderr.as_slice());
         let rs: Vec<tool::Row> = tool::rows(o.stdout.as_slice());
@@ -596,8 +634,8 @@ mod commands {
                 }
             }
         }
-        let q: Vec<String> = two("query", "status");
-        let mut qa: Vec<String> = args_with(q.as_slice(), one("--").as_slice());
+        let q: Vec<String> = cached("query", cache);
+        let mut qa: Vec<String> = args_with(q.as_slice(), two("status", "--").as_slice());
         qa = args_with(qa.as_slice(), fs.as_slice());
         let so: std::process::Output = tool::bmb(qa.as_slice());
         let ss: Vec<tool::Row> = tool::rows(so.stdout.as_slice());

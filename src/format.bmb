@@ -1,0 +1,184 @@
+#[summary("gotgan fmt: writes the source files of a package in normal form. The compiler checks files before it prints them, so a file that calls another package can only be printed with that package's files; what comes out is one text of every unit, which is taken apart here")]
+mod format {
+    #[summary("Prints files with bmb fmt and keeps, for the files from..to (the package's own), the path and the normal form in paths and texts; a path that is there already is not added again. Gives false, with the reason on standard error or the compiler's diagnostics on standard output, when the files do not pass the checker or do not hold exactly one unit each, named after its file: then a file cannot be given back its text")]
+    #[effects(alloc, io, nondet)]
+    fn collect(files: &[String], from: usize, to: usize, nodes: &[resolve::Node], paths: &mut Vec<String>, texts: &mut Vec<String>) -> bool
+        requires paths.len() == texts.len(),
+        ensures paths.len() == texts.len(),
+    {
+        let w: Vec<String> = commands::one("fmt");
+        let o: std::process::Output = tool::bmb(commands::args_with(w.as_slice(), files).as_slice());
+        if o.status != 0 {
+            commands::pass_diagnostics(&o, nodes);
+            return false;
+        }
+        let mut names: Vec<String> = Vec::new();
+        let mut forms: Vec<String> = Vec::new();
+        if !split(o.stdout.as_slice(), &mut names, &mut forms) || names.len() != files.len() {
+            eprint_str("gotgan: fmt: each file must hold exactly one unit, named after the file; nothing is written\n");
+            return false;
+        }
+        for k in 0..files.len()
+            invariant paths.len() == texts.len(), names.len() == forms.len(),
+        {
+            match decl::position(names.as_slice(), stem(files[k].as_str()).as_str()) {
+                None => { eprint_str("gotgan: fmt: "); eprint_str(files[k].as_str()); eprint_str(" does not hold the unit it is named after; nothing is written\n"); return false; },
+                Some(j) => { if from <= k && k < to && j < forms.len() && !held(paths.as_slice(), files[k].as_str()) { paths.push(files[k].clone()); texts.push(forms[j].clone()); } },
+            }
+        }
+        true
+    }
+
+    #[summary("gotgan fmt: writes every file of the package's units and test units that is not in normal form, in place, and no file of another package. Nothing is written unless every program of the package (the closure's files, and each test suite's) passes the checker. The result row gives the number of the package's files and the files written")]
+    #[effects(alloc, io, nondet)]
+    #[uses(decl::suite_sound)]
+    fn fmt(dir: &str, p: &decl::Package, nodes: &[resolve::Node]) -> bool {
+        let mut paths: Vec<String> = Vec::new();
+        let mut texts: Vec<String> = Vec::new();
+        let fs: Vec<String> = commands::closure_files(nodes);
+        let mut ok: bool = collect(fs.as_slice(), 0, p.units.len(), nodes, &mut paths, &mut texts);
+        for s in 0..p.tests.len()
+            invariant s <= p.tests.len(), paths.len() == texts.len(),
+        {
+            if !suite(dir, p, s, nodes, &mut paths, &mut texts) {
+                ok = false;
+            }
+        }
+        let mut written: Vec<String> = Vec::new();
+        if ok {
+            for k in 0..paths.len()
+                invariant paths.len() == texts.len(),
+            {
+                match put(paths[k].as_str(), texts[k].as_str()) {
+                    None => { ok = false; },
+                    Some(changed) => { if changed { written.push(paths[k].clone()); } },
+                }
+            }
+        }
+        let mut r: String = text::row("fmt");
+        text::put_str(&mut r, "package", p.name.as_str());
+        text::put_u64(&mut r, "files", paths.len() as u64);
+        text::put_strs(&mut r, "written", written.as_slice());
+        text::put_bool(&mut r, "ok", ok);
+        text::emit(r.as_str());
+        ok
+    }
+
+    #[summary("Whether v holds s")]
+    #[effects(pure)]
+    fn held(v: &[String], s: &str) -> bool {
+        match decl::position(v, s) {
+            None => false,
+            Some(k) => true,
+        }
+    }
+
+    #[summary("Writes t to the file path unless it holds t already: whether it was written, none (said on standard error) when it cannot be read or written")]
+    #[effects(alloc, io, nondet)]
+    fn put(path: &str, t: &str) -> Option<bool> {
+        match std::fs::read(path) {
+            Ok(b) => { if text::same(b.as_slice(), t.as_bytes()) { return Some(false); } },
+            Err(e) => { eprint_str("gotgan: fmt: cannot read "); eprint_str(path); eprint_str(": "); eprint_str(e.message.as_str()); eprint_str("\n"); return None; },
+        }
+        match std::fs::write(path, t.as_bytes()) {
+            Ok(u) => Some(true),
+            Err(e) => { eprint_str("gotgan: fmt: cannot write "); eprint_str(path); eprint_str(": "); eprint_str(e.message.as_str()); eprint_str("\n"); None },
+        }
+    }
+
+    #[summary("Takes the output b of bmb fmt apart: the names and the texts of its units, in its order. In normal form only the attributes, the head and the closing brace of a unit start a line, everything inside is indented, and a newline in a string is written as an escape, so a line that is one } ends a unit; one empty line follows. Gives false when b is not of that form")]
+    #[effects(alloc)]
+    fn split(b: &[u8], names: &mut Vec<String>, texts: &mut Vec<String>) -> bool
+        requires names.len() == texts.len(),
+        ensures names.len() == texts.len(),
+    {
+        let mut i: usize = 0;
+        while i < b.len()
+            invariant i <= b.len(), names.len() == texts.len(),
+            decreases b.len() - i,
+        {
+            let start: usize = i;
+            let mut name: Vec<u8> = Vec::new();
+            let mut open: bool = true;
+            while open && i < b.len()
+                invariant start <= i, i <= b.len(), open || start < i,
+                decreases b.len() - i,
+            {
+                let e: usize = tool::line_end(b, i);
+                if e >= b.len() {
+                    return false;
+                }
+                if e - i > 6 && b[i] == 109 && b[i + 1] == 111 && b[i + 2] == 100 && b[i + 3] == 32 {
+                    name = Vec::new();
+                    for k in i + 4..e - 2
+                        invariant e <= b.len(),
+                    {
+                        name.push(b[k]);
+                    }
+                }
+                if e == i + 1 && b[i] == 125 {
+                    open = false;
+                }
+                i = e + 1;
+            }
+            if open {
+                return false;
+            }
+            let mut body: Vec<u8> = Vec::new();
+            for k in start..i
+                invariant i <= b.len(),
+            {
+                body.push(b[k]);
+            }
+            match String::from_utf8(name) {
+                Ok(n) => match String::from_utf8(body) { Ok(t) => { names.push(n); texts.push(t); }, Err(bad) => { return false; }, },
+                Err(bad) => { return false; },
+            }
+            if i < b.len() {
+                if b[i] != 10 {
+                    return false;
+                }
+                i = i + 1;
+            }
+        }
+        true
+    }
+
+    #[summary("The name of the file at path without its directory and its extension: what is between the last / and the first . after it")]
+    #[effects(alloc)]
+    fn stem(path: &str) -> String {
+        let mut v: Vec<u8> = Vec::new();
+        let mut keep: bool = true;
+        for k in 0..path.len()
+            invariant k <= path.len(),
+        {
+            if path.as_bytes()[k] == 47 {
+                v = Vec::new();
+                keep = true;
+            } else if path.as_bytes()[k] == 46 {
+                keep = false;
+            } else if keep {
+                v.push(path.as_bytes()[k]);
+            }
+        }
+        match String::from_utf8(v) {
+            Ok(s) => s,
+            Err(bad) => String::new(),
+        }
+    }
+
+    #[summary("collect on the test units of suite s of p, whose directory is dir")]
+    #[effects(alloc, io, nondet)]
+    fn suite(dir: &str, p: &decl::Package, s: usize, nodes: &[resolve::Node], paths: &mut Vec<String>, texts: &mut Vec<String>) -> bool
+        requires s < p.tests.len(), paths.len() == texts.len(),
+        ensures paths.len() == texts.len(),
+    {
+        let tf: Vec<String> = commands::suite_files(dir, p, s, nodes);
+        let n: usize = p.tests[s].units.len();
+        let mut from: usize = 0;
+        if n <= tf.len() {
+            from = tf.len() - n;
+        }
+        collect(tf.as_slice(), from, tf.len(), nodes, paths, texts)
+    }
+}

@@ -1,4 +1,4 @@
-#[summary("The command line of gotgan, the package manager of BMB: gotgan [--package DIR] check | verify | test | build | new NAME. The package is the directory DIR (default the current directory) with its package.json. Exit codes: 0 the package passes, 1 it fails, 2 a usage error or a declaration that cannot be read")]
+#[summary("The command line of gotgan, the package manager of BMB: gotgan [--package DIR] [--no-cache] check | fmt | verify | test | build | new NAME. The package is the directory DIR (default the current directory) with its package.json. Exit codes: 0 the package passes, 1 it fails, 2 a usage error or a declaration that cannot be read")]
 mod main {
     #[summary("Reads the declaration dir/package.json; when it cannot be read or is not valid, says why on standard error and ends with exit code 2")]
     #[effects(alloc, io, nondet)]
@@ -19,6 +19,7 @@ mod main {
         let args: Vec<String> = std::env::args();
         let mut dir: String = String::from(".");
         let mut given: bool = false;
+        let mut plain: bool = false;
         let mut rest: Vec<String> = Vec::new();
         let mut i: usize = 1;
         while i < args.len()
@@ -32,6 +33,9 @@ mod main {
                 dir = args[i + 1].clone();
                 given = true;
                 i = i + 2;
+            } else if args[i] == "--no-cache" {
+                plain = true;
+                i = i + 1;
             } else {
                 rest.push(args[i].clone());
                 i = i + 1;
@@ -42,7 +46,7 @@ mod main {
         }
         let command: String = rest[0].clone();
         if command == "new" {
-            if rest.len() != 2 {
+            if rest.len() != 2 || plain {
                 usage();
             }
             new_package(rest[1].as_str(), dir.as_str(), given);
@@ -51,25 +55,34 @@ mod main {
         if rest.len() != 1 {
             usage();
         }
-        if command != "check" && command != "verify" && command != "test" && command != "build" {
+        let proves: bool = command == "verify" || command == "test" || command == "build";
+        if !proves && (plain || command != "check" && command != "fmt") {
             usage();
         }
         let p: decl::Package = load(dir.as_str());
         let nodes: Vec<resolve::Node> = resolve::closure(dir.as_str(), &p);
+        let mut cache: String = String::new();
+        if proves && !plain {
+            cache = commands::cache_dir(dir.as_str());
+        }
         if command == "check" {
             if !commands::check(dir.as_str(), &p, nodes.as_slice()) {
                 std::process::exit(1);
             }
+        } else if command == "fmt" {
+            if !format::fmt(dir.as_str(), &p, nodes.as_slice()) {
+                std::process::exit(1);
+            }
         } else if command == "verify" {
-            if !commands::verify(&p, nodes.as_slice()) {
+            if !commands::verify(&p, nodes.as_slice(), cache.as_str()) {
                 std::process::exit(1);
             }
         } else if command == "test" {
-            let code: u8 = commands::test(dir.as_str(), &p, nodes.as_slice());
+            let code: u8 = commands::test(dir.as_str(), &p, nodes.as_slice(), cache.as_str());
             if code != 0 {
                 std::process::exit(code as i32);
             }
-        } else if !commands::build(dir.as_str(), &p, nodes.as_slice()) {
+        } else if !commands::build(dir.as_str(), &p, nodes.as_slice(), cache.as_str()) {
             std::process::exit(1);
         }
     }
@@ -128,7 +141,7 @@ mod main {
     fn usage() -> ()
         ensures false,
     {
-        eprint_str("usage: gotgan [--package DIR] check | verify | test | build | new NAME\n");
+        eprint_str("usage: gotgan [--package DIR] check | fmt | [--no-cache] verify | [--no-cache] test | [--no-cache] build | new NAME\n");
         std::process::exit(2);
     }
 }

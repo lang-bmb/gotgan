@@ -18,7 +18,16 @@
 #      package outside the closure (check, 1);
 #   5. `gotgan new` in a fresh directory, then check, verify and test of the
 #      package it wrote, and the names and places `new` refuses (2);
-#   6. command lines it refuses (2).
+#   6. command lines it refuses (2);
+#   7. the cache (scripts/cache_same.sh): on gotgan itself, hex, a package
+#      with a dependency and the failing fixtures, verify, test and build give
+#      the same bytes without the cache, with it and over it;
+#   8. `gotgan fmt` on copies whose indentation was taken away: it gives the
+#      package's own files back, writes no file of a dependency, and writes
+#      nothing when a program does not pass the checker or a file holds a unit
+#      it is not named after (1).
+# It runs on copies of this repository's files, so that every cache starts
+# empty; gotgan itself is proved with --no-cache.
 # Every line gotgan writes on standard output must be a JSON object. The
 # compiler is $BMB (default: `bmb` on PATH). Exits non-zero on any mismatch.
 set -u
@@ -30,9 +39,11 @@ if ! command -v "$BMB" > /dev/null 2>&1; then
     exit 2
 fi
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
-fixtures="$root/tests/fixtures"
+trap 'wait; rm -rf "$work"' EXIT
 failed=0
+fresh() { mkdir -p "$1" && tar -C "$root" --exclude=target --exclude=.bmb-cache -cf - package.json src tests | tar -C "$1" -xf -; }
+fresh "$work/copy"
+fixtures="$work/copy/tests/fixtures"
 
 mapfile -t srcs < <(ls "$root"/src/*.bmb | sort)
 if ! "$BMB" build "${srcs[@]}" -o "$work/gotgan" > "$work/build.log" 2>&1; then
@@ -74,12 +85,23 @@ for line in open(sys.argv[1]):
     fi
 }
 
+# The comparisons of 7 take the longest, so they run beside the rest, on
+# copies of their own.
+fresh "$work/cached"
+f="$work/cached/tests/fixtures"
+export GOTGAN=$gotgan
+"$root/scripts/cache_same.sh" "$work/cached" > "$work/cached_self.log" 2>&1 &
+cached_self=$!
+"$root/scripts/cache_same.sh" "$f/hex" "$f/deps/user" "$f/unproved" "$f/escape" "$f/termination" \
+    "$f/std_mismatch" "$f/wrong_output" "$f/deps/esc_user" > "$work/cached_fixtures.log" 2>&1 &
+cached_fixtures=$!
+
 # 1. gotgan on itself.
-expect 0 '"command":"check","package":"gotgan".*"ok":true' --package "$root" check
-expect 0 '"command":"verify","package":"gotgan".*"unproved":0,"escapes":0,"trusted":0,"termination_unproved":0.*"ok":true' --package "$root" verify
+expect 0 '"command":"check","package":"gotgan".*"ok":true' --package "$work/copy" check
+expect 0 '"command":"verify","package":"gotgan".*"unproved":0,"escapes":0,"trusted":0,"termination_unproved":0.*"ok":true' --package "$work/copy" --no-cache verify
 cat "$work/out"
-expect 0 '"bin":"gotgan".*"ok":true' --package "$root" build
-if ! cmp -s "$gotgan" "$root/target/gotgan/gotgan"; then
+expect 0 '"bin":"gotgan".*"ok":true' --package "$work/copy" build --no-cache
+if ! cmp -s "$gotgan" "$work/copy/target/gotgan/gotgan"; then
     echo "FAIL gotgan build: target/gotgan/gotgan differs from the executable bmb build made" >&2
     failed=1
 fi
@@ -155,6 +177,52 @@ expect 2 'usage' frobnicate
 expect 2 'usage' check extra
 expect 2 'usage' new
 expect 2 'usage' --package
+expect 2 'usage' check --no-cache
+expect 2 'usage' fmt --no-cache
+expect 2 'usage' new other --no-cache
+
+# 7. The cache (the comparisons run since the start).
+wait $cached_self || failed=1
+cat "$work/cached_self.log"
+wait $cached_fixtures || failed=1
+cat "$work/cached_fixtures.log"
+echo 'not a directory' > "$fixtures/deps/tb/.bmb-cache"
+expect 2 'cannot make .*--no-cache runs without it' --package "$fixtures/deps/tb" verify
+expect 0 '"ok":true' --package "$fixtures/deps/tb" --no-cache verify
+
+# 8. The normal form. squashed DIR: a copy of the dependency fixtures in DIR
+# without any indentation.
+squashed() {
+    mkdir -p "$1"
+    cp -r "$root/tests/fixtures/deps/user" "$root/tests/fixtures/deps/twice" "$1"
+    rm -rf "$1"/*/target "$1"/*/.bmb-cache
+    find "$1" -name '*.bmb' -exec sed -i 's/^ *//' {} +
+}
+# same A B WHAT: fails the check unless the files under A and B are the same
+same() {
+    if ! diff -r -x target -x .bmb-cache "$1" "$2" > "$work/diff"; then
+        echo "FAIL gotgan fmt: $3" >&2
+        head -20 "$work/diff" >&2
+        failed=1
+    fi
+}
+squashed "$work/f1"
+squashed "$work/f1.before"
+expect 1 '"fmt":false' --package "$work/f1/user" check
+expect 0 '"command":"fmt","package":"user","files":3,"written":\[".*src/user.bmb.*\],"ok":true' --package "$work/f1/user" fmt
+same "$work/f1/user" "$root/tests/fixtures/deps/user" "the package's files are not in normal form"
+same "$work/f1/twice" "$work/f1.before/twice" "a file of a dependency changed"
+expect 0 '"files":3,"written":\[\],"ok":true' --package "$work/f1/user" fmt
+squashed "$work/f2"
+printf 'mod driver {\n#[effects(pure)]\nfn f() -> bool { 1 }\n}\n' > "$work/f2/user/tests/driver.bmb"
+cp -r "$work/f2" "$work/f2.before"
+expect 1 '"written":\[\],"ok":false' --package "$work/f2/user" fmt
+same "$work/f2" "$work/f2.before" "a file was written though a test program does not pass the checker"
+squashed "$work/f3"
+printf '\n#[summary("Another unit")]\nmod other {\n}\n' >> "$work/f3/user/src/user.bmb"
+cp -r "$work/f3" "$work/f3.before"
+expect 1 'exactly one unit, named after the file' --package "$work/f3/user" fmt
+same "$work/f3" "$work/f3.before" "a file was written though one holds two units"
 
 if [ $failed -eq 0 ]; then
     echo "check: ok"
