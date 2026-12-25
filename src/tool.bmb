@@ -3,8 +3,8 @@ mod tool {
     #[summary("What gotgan reads of one row of bmb reads: the definition and the paths of what its proof reads as a callee or a type (not the specifications and declarations that come with a callee's contract)")]
     struct Reads { def: String, paths: Vec<String> }
 
-    #[summary("What gotgan reads of one row of the compiler: the line itself, def (verify) or path (query status) names the definition, and code is set on a diagnostic. A member that is missing reads as empty text or 0")]
-    struct Row { line: String, def: String, path: String, code: String, status: String, obligations: u64, rlimit: u64, rlimit_max: u64, trust: String, termination: String, escapes: u64 }
+    #[summary("What gotgan reads of one row of the compiler: the line itself, def names the definition, and code is set on a diagnostic. A member that is missing reads as empty text or 0")]
+    struct Row { line: String, def: String, code: String, status: String, obligations: u64, rlimit: u64, rlimit_max: u64, trust: String, termination: String, escapes: u64 }
 
     #[summary("Runs the compiler with args and no standard input; when it cannot be started, says so on standard error and ends gotgan with exit code 2")]
     #[effects(alloc, io, nondet)]
@@ -125,7 +125,7 @@ mod tool {
             Ok(l) => l,
             Err(bad) => { return None; },
         };
-        Some(Row { line: line, def: text_of(&d, t, "def"), path: text_of(&d, t, "path"), code: text_of(&d, t, "code"), status: text_of(&d, t, "status"), obligations: number_of(&d, t, "obligations"), rlimit: number_of(&d, t, "rlimit"), rlimit_max: number_of(&d, t, "rlimit_max"), trust: text_of(&d, t, "trust"), termination: text_of(&d, t, "termination"), escapes: number_of(&d, t, "escapes") })
+        Some(Row { line: line, def: text_of(&d, t, "def"), code: text_of(&d, t, "code"), status: text_of(&d, t, "status"), obligations: number_of(&d, t, "obligations"), rlimit: number_of(&d, t, "rlimit"), rlimit_max: number_of(&d, t, "rlimit_max"), trust: text_of(&d, t, "trust"), termination: text_of(&d, t, "termination"), escapes: number_of(&d, t, "escapes") })
     }
 
     #[summary("The rows of the output of bmb reads, one for each line that is a definition's row")]

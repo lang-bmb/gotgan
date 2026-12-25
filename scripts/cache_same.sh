@@ -6,7 +6,7 @@
 # left it (empty at the start), and once more over what that run left. The
 # exit code, the bytes of standard output and standard error and the
 # executables in target/gotgan must be the same three times. Every proving
-# run of the compiler (verify, query, build) must get --cache in the last two
+# run of the compiler (verify, build) must get --cache in the last two
 # and not in the first, and the first must make no .bmb-cache.
 #
 # gotgan is $GOTGAN and the compiler $BMB (defaults: on PATH). The package's
@@ -56,7 +56,7 @@ for dir in "$@"; do
         [ $had -eq 0 ] && [ -e "$dir/.bmb-cache" ] && fail "$dir $command: --no-cache made .bmb-cache"
         for name in first second; do
             run $name "$command"
-            grep -E '^(verify|query|build) ' "$work/calls" | grep -qv -e '--cache' &&
+            grep -E '^(verify|build) ' "$work/calls" | grep -qv -e '--cache' &&
                 fail "$dir $command: a proving run of the compiler got no --cache"
             for part in code out err exe; do
                 cmp -s "$work/plain.$part" "$work/$name.$part" ||
