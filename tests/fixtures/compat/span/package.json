@@ -1,0 +1,11 @@
+{
+  "name": "span",
+  "version": "0.1.0",
+  "summary": "A library: spans of numbers. scripts/check.sh makes the other editions of it for gotgan compat",
+  "units": [
+    "span"
+  ],
+  "deps": {
+    "std": []
+  }
+}

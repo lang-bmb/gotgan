@@ -1,0 +1,15 @@
+#[summary("Uses the library span and function values")]
+mod user {
+    #[effects(pure)]
+    fn apply<F: Fn(u64) -> u64>(f: F, x: u64) -> u64 {
+        x
+    }
+
+    #[effects(pure)]
+    fn top(a: u64) -> (r: u64)
+        requires a <= 100,
+        ensures r >= a,
+    {
+        span::larger(a, 3)
+    }
+}

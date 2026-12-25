@@ -25,7 +25,15 @@
 #   8. `gotgan fmt` on copies whose indentation was taken away: it gives the
 #      package's own files back, writes no file of a dependency, and writes
 #      nothing when a program does not pass the checker or a file holds a unit
-#      it is not named after (1).
+#      it is not named after (1);
+#   9. `gotgan compat` on editions of the package span (tests/fixtures/compat),
+#      each made from it by one edit: the same edition, a changed body, a
+#      stronger, an incomparable and a weaker contract, definitions added,
+#      removed and moved, and changed signatures, bounds, effects, types,
+#      constants, spec fns and trait functions; then a changed dependency,
+#      function values, and what is not two editions of one library (2). A
+#      package that rests on every part of span must prove with each edition
+#      called compatible.
 # It runs on copies of this repository's files, so that every cache starts
 # empty; gotgan itself is proved with --no-cache.
 # Every line gotgan writes on standard output must be a JSON object. The
@@ -180,6 +188,10 @@ expect 2 'usage' --package
 expect 2 'usage' check --no-cache
 expect 2 'usage' fmt --no-cache
 expect 2 'usage' new other --no-cache
+expect 2 'usage' compat a
+expect 2 'usage' compat a b c
+expect 2 'usage' compat a b --no-cache
+expect 2 'usage' compat a b --package c
 
 # 7. The cache (the comparisons run since the start).
 wait $cached_self || failed=1
@@ -223,6 +235,81 @@ printf '\n#[summary("Another unit")]\nmod other {\n}\n' >> "$work/f3/user/src/us
 cp -r "$work/f3" "$work/f3.before"
 expect 1 'exactly one unit, named after the file' --package "$work/f3/user" fmt
 same "$work/f3" "$work/f3.before" "a file was written though one holds two units"
+
+# 9. Editions. edition PACKAGE NAME EDIT..: the edition $work/ed/NAME/PACKAGE of
+# a compat fixture, made by the sed script of each EDIT in turn, every one of
+# which must change the unit; its neighbours are the other fixtures.
+edition() {
+    local package=$1 dir="$work/ed/$2" script
+    shift 2
+    mkdir -p "$dir"
+    cp -r "$root"/tests/fixtures/compat/* "$dir"
+    for script in "$@"; do
+        cp "$dir/$package/src/$package.bmb" "$work/before.bmb"
+        sed -i -e "$script" "$dir/$package/src/$package.bmb"
+        if cmp -s "$work/before.bmb" "$dir/$package/src/$package.bmb"; then
+            echo "FAIL the edit $script changes nothing in $package" >&2
+            failed=1
+        fi
+    done
+}
+# judged CODE PATTERN NAME EDIT..: gotgan compat from span to that edition of
+# it; reader, which rests on every part of span, must prove with an edition
+# that may replace the old one
+judged() {
+    local want=$1 pattern=$2 name=$3
+    shift 2
+    edition span "$@"
+    expect "$want" "$pattern" compat "$work/ed/base/span" "$work/ed/$name/span"
+    if [ "$want" -eq 0 ]; then
+        expect 0 '"ok":true' --package "$work/ed/$name/reader" --no-cache verify
+    fi
+}
+edition span base
+expect 0 '"defs":18,"same":18,"compatible":0,"added":0,"removed":0,"weakened":0,"signature":0,"changed":0,"undecided":0,"deps_changed":\[\],"ok":true' compat "$work/ed/base/span" "$work/ed/base/span"
+judged 0 '"same":18,.*"ok":true' body 's/^        7$/        8/' 's/^        a$/        a + 0/' 's/if a >= b/if a > b/' 's/The larger of/The maximum of/'
+judged 0 '"def":"span::larger","kind":"fn","verdict":"compatible","compatible":true' better 's/a <= 100,/a <= 200,/' 's/ensures r >= a, r >= b/ensures r >= a, r >= b, r == a || r == b/'
+judged 0 '"added":2,.*"ok":true' added 's/^    spec fn small(/    #[effects(pure)]\n    fn extra() -> u64 {\n        1\n    }\n\n    struct Extra { a: u64 }\n\n&/'
+judged 1 '"def":"span::larger","kind":"fn","verdict":"weakened","compatible":false,"why":"new requires a <= 10, counterexample a = 11' requires 's/a <= 100,/a <= 10,/'
+judged 1 '"def":"span::larger",.*"why":"old ensures r >= b, counterexample' ensures 's/ensures r >= a, r >= b/ensures r >= a/'
+judged 0 '"def":"span::tiny",.*"verdict":"compatible"' named 's/^        requires x < 10,/        requires small(x),/'
+judged 1 '"def":"span::tiny",.*"verdict":"weakened",.*small' unseen 's/^        requires x < 10,/        requires inside(x),/'
+judged 1 '"def":"span::small_is_under","kind":"proof fn","verdict":"weakened"' lemma 's/requires x < 5,/requires x < 4,/'
+judged 1 '"def":"span::name","kind":"fn","verdict":"removed","compatible":false' removed 's/fn name(/fn title(/'
+judged 1 '"def":"span::name",.*"verdict":"signature",.*"why":"parameter 1: `u64` -> `u32`"' signature 's/fn name(x: u64) -> u64/fn name(x: u32) -> u32/'
+judged 1 '"def":"span::name",.*"verdict":"weakened",.*"why":".*it has an effect the old one does not declare"' effects 's/effects(alloc)/effects(io)/'
+judged 0 '"same":17,"compatible":1,' fewer_effects 's/effects(alloc)/effects(pure)/'
+judged 1 '"def":"span::pick","kind":"fn","verdict":"changed",.*"why":"its type parameters or their bounds differ"' bound 's/<T: Sized>/<T: Sized + Mark>/'
+# The compiler does not compare a contract that names a constant of the package.
+judged 1 '"def":"span::capped","kind":"fn","verdict":"undecided","compatible":false' undecided 's/a <= LIMIT,/a <= LIMIT, a <= 2000,/'
+judged 1 '"def":"span::LIMIT","kind":"const","verdict":"changed"' const 's/LIMIT: u64 = 1000/LIMIT: u64 = 1001/'
+judged 1 '"def":"span::small","kind":"spec fn","verdict":"changed"' spec 's/x < 10$/x < 11/'
+judged 1 '"def":"span::Span","kind":"type","verdict":"changed"' field 's/hi: u64/top: u64/' 's/\.hi/.top/'
+judged 1 '"def":"span::Span","kind":"type","verdict":"changed"' invariant 's/^    #\[invariant(ordered)\]$//'
+judged 1 '"def":"<span::Span as span::Sized>::size","kind":"trait fn","verdict":"changed"' impl_fn 's/ensures r <= self.hi/ensures r <= self.hi, r == 0/'
+judged 1 '"def":"<span::Span as span::Mark>","kind":"impl","verdict":"removed"' impl '/impl Mark for Span/d'
+judged 1 '"kind":"fn","verdict":"changed",.*"why":"it was a fn and is a proof fn"' kind 's/fn name(x: u64) -> u64 {/proof fn name(x: u64) {}/' '/^    #\[effects(alloc)\]$/d' '/proof fn name/,/^    }$/{/^        x$/d;/^    }$/d}'
+judged 1 '"checked":false,"ok":false' broken 's/^        7$/        true/'
+# The refusals are not idle: reader fails with these.
+for name in requires ensures lemma signature effects bound const removed; do
+    expect 1 '"code":"E' --package "$work/ed/$name/reader" --no-cache verify
+done
+# The comparison leaves nothing behind.
+if ls "$work"/ed/*/span/target/gotgan/* > "$work/left" 2> /dev/null; then
+    echo "FAIL gotgan compat left files behind:" >&2
+    cat "$work/left" >&2
+    failed=1
+fi
+# A dependency's own change is named and is not the package's.
+expect 0 '"defs":2,"same":2,.*"deps_changed":\["span"\],"ok":true' compat "$work/ed/base/user" "$work/ed/requires/user"
+# Function values: a bound's generated name does not count, what it asks does.
+edition user fn_moved 's/^    fn apply</    fn aaa<F: Fn(u8) -> u8>(f: F) -> u8 {\n        1\n    }\n\n    #[effects(pure)]\n&/'
+expect 0 '"defs":2,"same":2,"compatible":0,"added":1,' compat "$work/ed/base/user" "$work/ed/fn_moved/user"
+edition user fn_bound 's/Fn(u64) -> u64/Fn(u64) -> u32/'
+expect 1 '"def":"user::apply","kind":"fn","verdict":"changed"' compat "$work/ed/base/user" "$work/ed/fn_bound/user"
+expect 2 'is the package `span` and .* is `user`' compat "$work/ed/base/span" "$work/ed/base/user"
+expect 2 'has executables' compat "$deps/user" "$deps/user"
+expect 2 'cannot read .*/package.json' compat "$work/ed/base/span" "$work/ed"
 
 if [ $failed -eq 0 ]; then
     echo "check: ok"

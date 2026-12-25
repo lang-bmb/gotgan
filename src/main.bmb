@@ -1,5 +1,25 @@
-#[summary("The command line of gotgan, the package manager of BMB: gotgan [--package DIR] [--no-cache] check | fmt | verify | test | build | new NAME. The package is the directory DIR (default the current directory) with its package.json. Exit codes: 0 the package passes, 1 it fails, 2 a usage error or a declaration that cannot be read")]
+#[summary("The command line of gotgan, the package manager of BMB: gotgan [--package DIR] [--no-cache] check | fmt | verify | test | build | new NAME | compat OLD NEW. The package is the directory DIR (default the current directory) with its package.json. Exit codes: 0 the package passes, 1 it fails, 2 a usage error or a declaration that cannot be read")]
 mod main {
+    #[summary("gotgan compat OLD NEW: the editions of one library in the directories was and now, compared by compat::compat; ends with exit code 1 when the new edition may not replace the old one, and 2 when they are not two editions of one library")]
+    #[effects(alloc, io, nondet)]
+    fn compare(was: &str, now: &str) -> () {
+        let p: decl::Package = load(was);
+        let q: decl::Package = load(now);
+        if p.name != q.name {
+            eprint_str(text::cat5("gotgan: compat: ", was, " is the package `", p.name.as_str(), text::cat5("` and ", now, " is `", q.name.as_str(), "`\n").as_str()).as_str());
+            std::process::exit(2);
+        }
+        if p.bin_names.len() > 0 || q.bin_names.len() > 0 {
+            eprint_str(text::cat3("gotgan: compat: `", p.name.as_str(), "` has executables, so no package depends on it\n").as_str());
+            std::process::exit(2);
+        }
+        let a: Vec<resolve::Node> = resolve::closure(was, &p);
+        let b: Vec<resolve::Node> = resolve::closure(now, &q);
+        if !compat::compat(&p, a.as_slice(), &q, b.as_slice(), now) {
+            std::process::exit(1);
+        }
+    }
+
     #[summary("Reads the declaration dir/package.json; when it cannot be read or is not valid, says why on standard error and ends with exit code 2")]
     #[effects(alloc, io, nondet)]
     fn load(dir: &str) -> decl::Package {
@@ -50,6 +70,13 @@ mod main {
                 usage();
             }
             new_package(rest[1].as_str(), dir.as_str(), given);
+            return;
+        }
+        if command == "compat" {
+            if rest.len() != 3 || plain || given {
+                usage();
+            }
+            compare(rest[1].as_str(), rest[2].as_str());
             return;
         }
         if rest.len() != 1 {
@@ -141,7 +168,7 @@ mod main {
     fn usage() -> ()
         ensures false,
     {
-        eprint_str("usage: gotgan [--package DIR] check | fmt | [--no-cache] verify | [--no-cache] test | [--no-cache] build | new NAME\n");
+        eprint_str("usage: gotgan [--package DIR] check | fmt | [--no-cache] verify | [--no-cache] test | [--no-cache] build | new NAME | compat OLD NEW\n");
         std::process::exit(2);
     }
 }

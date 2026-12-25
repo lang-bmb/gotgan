@@ -1,0 +1,16 @@
+{
+  "name": "reader",
+  "version": "0.1.0",
+  "summary": "A library that uses every part of span, for gotgan compat",
+  "units": [
+    "reader"
+  ],
+  "deps": {
+    "std": [],
+    "packages": {
+      "span": {
+        "path": "../span"
+      }
+    }
+  }
+}

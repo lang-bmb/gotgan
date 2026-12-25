@@ -1,0 +1,16 @@
+{
+  "name": "user",
+  "version": "0.1.0",
+  "summary": "A library that depends on span and takes functions, for gotgan compat",
+  "units": [
+    "user"
+  ],
+  "deps": {
+    "std": [],
+    "packages": {
+      "span": {
+        "path": "../span"
+      }
+    }
+  }
+}

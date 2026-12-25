@@ -60,6 +60,7 @@ The `hex` package of `bmb-packages` runs its tests with `tests/run.sh`. The same
 
 ```
 gotgan [--package DIR] check | fmt | [--no-cache] verify | [--no-cache] test | [--no-cache] build | new NAME
+gotgan compat OLD NEW
 ```
 
 The package is the directory `DIR` (default: the current directory). Every command first reads the closure of the package's dependencies (see Dependencies) and passes the compiler the files of the package and of every package in the closure. The compiler is the value of `BMB`, or `bmb` on `PATH`. Results are JSON objects, one per line, on standard output: the compiler's diagnostic rows as the compiler writes them, then one row for the command (`{"command":..,"package":..,..,"ok":..}`). Human-readable messages go to standard error. When a diagnostic names an unknown `A::..` and `A` is a unit of no package of the closure, gotgan adds that a call to another package needs it in `deps.packages`. Exit codes: 0 the package passes, 1 it fails, 2 a usage error, a declaration (the package's or a dependency's) that cannot be read or is not valid, a closure that is not usable (below), or a case file that cannot be read or is not in its format.
@@ -72,6 +73,31 @@ The package is the directory `DIR` (default: the current directory). Every comma
 - `gotgan test`: for each test suite, `bmb build` of the suite's program (above) into `DIR/target/gotgan/<first test unit>` (the build proves everything first), then each case of each case file, in order, run through that driver. A row for each case that fails (`file`, `line`, `args`, `status`, `expected`, `got` and `stderr`, the bytes written in the escapes above plus `\xHH` for every byte outside printable ASCII) and a row for each suite (`built`, `passed`, `failed`).
 - `gotgan build`: `bmb build` of the files of the package and its closure into `DIR/target/gotgan/<name>` for the executable of `bin`.
 - `gotgan new NAME`: writes a new package `NAME` into the directory `NAME`, or `DIR` with `--package DIR`: `package.json` (with `licence` and `origin` to fill in), `src/NAME.bmb` with one proved function, a test suite (`tests/driver.bmb`, which reads only its argument, and `tests/cases.txt`, whose header names its format) that passes, and an `ORIGIN.md` to fill in; all of it in normal form. It writes no file that exists, and refuses a name that cannot name a unit or is `driver` (the skeleton's test unit); for a name with `-` it suggests the spelling with `_`.
+
+- `gotgan compat OLD NEW`: whether the edition of a library in the directory `NEW` may replace the one in `OLD` for every package that depends on it (see Editions).
+
+### Editions
+
+The `version` in a declaration is a label; whether a new edition may replace an old one is judged by the contracts. `gotgan compat OLD NEW` compares the definitions of the package's own units, and only those. It answers; it changes no version and stops no other command. It compares contracts and does not prove either edition: run `gotgan verify` on both.
+
+A dependent can name everything in a library's units, so every definition of the old edition must be in the new one at the same path. A row for each definition that is not the same gives `def`, `kind`, `verdict`, `compatible` and, for a difference, `why`:
+
+| `verdict` | Meaning | `compatible` |
+| --- | --- | --- |
+| (no row) | the same: at most the body of a function or a summary changed | |
+| `added` | only the new edition has it | true |
+| `compatible` | the contract of the `fn` or `proof fn` changed, and the new one promises all that the old one did and asks for no more | true |
+| `weakened` | it asks for more, promises less or has an effect the old one does not declare; `why` gives the clauses with counterexamples | false |
+| `signature` | its parameters or its result differ | false |
+| `changed` | its kind, or its type parameters or their bounds differ, or it is a `spec fn`, a constant, a type, a trait or a function of a trait and is not the same: a dependent's proof may rest on all of it | false |
+| `removed` | the new edition does not have it (a renamed definition is removed and added) | false |
+| `undecided` | the compiler could not compare the two contracts, for the reason in `why` | false |
+
+Contracts are compared by `bmb weaken --readers` with no predicate revealed, so the answer holds for a dependent whatever its `#[uses]` lists: a contract rewritten with a predicate that means the same but that a caller sees by name only is `weakened`. **What is not decided is not called compatible.** The compiler does not decide a changed contract when a contract or type of the program involves a constant of the program, nor when the program takes function values (`F: Fn(..) -> ..`).
+
+The last row gives `old` and `new` (the versions), `checked` (whether both editions pass `bmb check`; when one does not, its diagnostics come first and nothing is compared), `defs` (the definitions of the old edition), the count of each verdict, `deps_changed` (the packages of the two closures whose sources differ; they are not compared, so run `gotgan compat` on each) and `ok`. The exit code is 0 when every definition is the same, compatible or added, 1 when not, and 2 when `OLD` and `NEW` are not two editions of one library: declarations that cannot be read, different names, or executables, which no package depends on. While it runs it writes in `NEW/target/gotgan`.
+
+One thing it does not see: a method or a trait that is added can change what `x.f()` means in a dependent that has a trait of its own with an `f` for that type.
 
 ### The cache
 

@@ -1,0 +1,527 @@
+#[summary("gotgan compat: whether a new edition of a library may replace an old one for every package that depends on it, judged by the contracts of the package's own definitions and not by its version")]
+mod compat {
+    #[summary("What a dependent can read of one definition of a package. kind is fn or proof fn (compared by contract), or spec fn, trait fn, const, type or impl (compared by digest); digest is what must be the same, for a fn or a proof fn its type parameters with their bounds, and face is then the text a caller reads with the hash of the interface, which takes in all that the contract reaches (constants, spec fns, types), a dependency's included, and nothing of the body")]
+    struct Def { path: String, kind: String, digest: String, face: String }
+
+    #[summary("Adds to defs the definition of the path of the row r of bmb dump texts, if a dependent can name it. The rows rs are the whole output, units the output of bmb query units, hs that of bmb hash; edition names the edition in a digest that must equal no other")]
+    #[effects(alloc)]
+    fn add_def(defs: &mut Vec<Def>, r: &tool::Surface, rs: &[tool::Surface], units: &[tool::Surface], hs: &[tool::Surface], edition: &str) -> () {
+        let caller: String = caller_of(rs, r.path.as_str());
+        let mut kind: String = String::from("type");
+        let mut digest: String = r.hash.clone();
+        let mut face: String = String::new();
+        let in_pair: bool = std::str::starts_with(r.path.as_str(), "<");
+        if caller.len() == 0 {
+            if in_pair {
+                kind = String::from("impl");
+                digest = String::new();
+            }
+        } else {
+            kind = kind_of(caller.as_str());
+            if kind != "spec fn" {
+                if in_pair || std::str::starts_with(caller.as_str(), "impl<Self: ") {
+                    kind = String::from("trait fn");
+                    digest = caller.clone();
+                } else {
+                    digest = head(caller.as_str(), r.path.as_str(), units, edition);
+                    face = text::cat2(caller.as_str(), iface_of(hs, r.path.as_str(), edition).as_str());
+                }
+            }
+        }
+        defs.push(Def { path: r.path.clone(), kind: kind, digest: digest, face: face });
+    }
+
+    #[summary("The verdict on a definition d that the old edition has and the comparison c of the contracts, and why in why")]
+    #[effects(alloc)]
+    fn by_contract(c: &tool::Compared, why: &mut String) -> String {
+        why.push_str(c.why.as_str());
+        if c.verdict == "signature" || c.verdict == "weakened" {
+            return c.verdict.clone();
+        }
+        if c.effects == "weaker" || c.effects == "incomparable" {
+            if why.len() > 0 {
+                why.push_str("; ");
+            }
+            why.push_str("it has an effect the old one does not declare");
+            return String::from("weakened");
+        }
+        if c.verdict == "same" {
+            return String::from("same");
+        }
+        if c.verdict == "compatible" || c.verdict == "refined" {
+            return String::from("compatible");
+        }
+        String::from("undecided")
+    }
+
+    #[summary("The text a caller reads of the function path, from the rows of bmb dump texts, empty when path is not a function")]
+    #[effects(alloc)]
+    fn caller_of(rs: &[tool::Surface], path: &str) -> String {
+        for k in 0..rs.len()
+            invariant k <= rs.len(),
+        {
+            if rs[k].caller.len() > 0 && rs[k].path == path {
+                return rs[k].caller.clone();
+            }
+        }
+        String::new()
+    }
+
+    #[summary("Why two editions of a definition that is compared by digest differ, in words for its kind")]
+    #[effects(alloc)]
+    fn change(was: &Def, now: &Def) -> String {
+        if was.kind != now.kind {
+            return text::cat4("it was a ", was.kind.as_str(), " and is a ", now.kind.as_str());
+        }
+        if was.kind == "spec fn" {
+            return String::from("its signature or its body differs, and a dependent's proof may rest on the body");
+        }
+        if was.kind == "trait fn" {
+            return String::from("its signature, contract or effects differ");
+        }
+        if was.kind == "const" {
+            return String::from("its type or its value differs");
+        }
+        if was.kind == "type" {
+            return String::from("the declaration of the type or the trait differs");
+        }
+        String::from("its type parameters or their bounds differ")
+    }
+
+    #[summary("Whether the files of the closure nodes pass bmb check; the diagnostics are written out when they do not")]
+    #[effects(alloc, io, nondet)]
+    fn checks(nodes: &[resolve::Node], files: &[String]) -> bool {
+        let w: Vec<String> = commands::one("check");
+        let o: std::process::Output = tool::bmb(commands::args_with(w.as_slice(), files).as_slice());
+        if o.status != 0 {
+            commands::pass_diagnostics(&o, nodes);
+        }
+        o.status == 0
+    }
+
+    #[summary("gotgan compat OLD NEW: compares the definitions of the package's own units in the editions p (the closure was) and q (the closure now). A definition of the old edition must be in the new one: a function or a proof fn at the same path with the same signature, type parameters and bounds, no new effect, and a contract that implies the old one for a dependent that sees every spec fn by name only (bmb weaken --readers with no predicate revealed); a spec fn, a const, a type, a trait and a function of a trait unchanged. A row for each definition that is not the same, then the result row with the counts and the packages of the closure whose sources differ. Whatever is not decided is not compatible")]
+    #[effects(alloc, io, nondet)]
+    fn compat(p: &decl::Package, was: &[resolve::Node], q: &decl::Package, now: &[resolve::Node], dir: &str) -> bool {
+        let fo: Vec<String> = commands::closure_files(was);
+        let fnow: Vec<String> = commands::closure_files(now);
+        let mut r: String = text::row("compat");
+        text::put_str(&mut r, "package", p.name.as_str());
+        text::put_str(&mut r, "old", p.version.as_str());
+        text::put_str(&mut r, "new", q.version.as_str());
+        if !checks(was, fo.as_slice()) || !checks(now, fnow.as_slice()) {
+            text::put_bool(&mut r, "checked", false);
+            text::put_bool(&mut r, "ok", false);
+            text::emit(r.as_str());
+            return false;
+        }
+        let od: Vec<Def> = definitions(p.units.as_slice(), fo.as_slice(), "old");
+        let nd: Vec<Def> = definitions(q.units.as_slice(), fnow.as_slice(), "new");
+        let cs: Vec<tool::Compared> = contracts(od.as_slice(), nd.as_slice(), fo.as_slice(), fnow.as_slice(), dir);
+        let mut verdicts: Vec<String> = Vec::new();
+        for k in 0..od.len()
+            invariant k <= od.len(),
+        {
+            let mut why: String = String::new();
+            let v: String = judge(&od[k], nd.as_slice(), cs.as_slice(), &mut why);
+            report(od[k].path.as_str(), od[k].kind.as_str(), v.as_str(), why.as_str());
+            verdicts.push(v);
+        }
+        for k in 0..nd.len()
+            invariant k <= nd.len(),
+        {
+            match find(od.as_slice(), nd[k].path.as_str()) {
+                None => { report(nd[k].path.as_str(), nd[k].kind.as_str(), "added", ""); verdicts.push(String::from("added")); },
+                Some(j) => {},
+            }
+        }
+        let good: u64 = count(verdicts.as_slice(), "same") + count(verdicts.as_slice(), "compatible") + count(verdicts.as_slice(), "added");
+        text::put_bool(&mut r, "checked", true);
+        text::put_u64(&mut r, "defs", od.len() as u64);
+        put_count(&mut r, verdicts.as_slice(), "same");
+        put_count(&mut r, verdicts.as_slice(), "compatible");
+        put_count(&mut r, verdicts.as_slice(), "added");
+        put_count(&mut r, verdicts.as_slice(), "removed");
+        put_count(&mut r, verdicts.as_slice(), "weakened");
+        put_count(&mut r, verdicts.as_slice(), "signature");
+        put_count(&mut r, verdicts.as_slice(), "changed");
+        put_count(&mut r, verdicts.as_slice(), "undecided");
+        text::put_strs(&mut r, "deps_changed", deps_changed(was, now).as_slice());
+        let ok: bool = good == verdicts.len() as u64;
+        text::put_bool(&mut r, "ok", ok);
+        text::emit(r.as_str());
+        ok
+    }
+
+    #[summary("The rows of bmb weaken --readers on the functions and proof fns that both editions have with the same type parameters and whose interface differs. The two programs go to it as one file each, in files of dir/target/gotgan that no other run uses and that are removed after")]
+    #[effects(alloc, io, nondet)]
+    fn contracts(od: &[Def], nd: &[Def], fo: &[String], fnow: &[String], dir: &str) -> Vec<tool::Compared> {
+        let mut asks: String = String::new();
+        for k in 0..od.len()
+            invariant k <= od.len(),
+        {
+            if is_contract(&od[k]) {
+                match find(nd, od[k].path.as_str()) {
+                    None => {},
+                    Some(j) => { if nd[j].kind == od[k].kind && nd[j].digest == od[k].digest && nd[j].face != od[k].face { asks.push_str("{\"def\":"); std::json::push_string(&mut asks, od[k].path.as_str()); asks.push_str(",\"uses\":[]}\n"); } },
+                }
+            }
+        }
+        if asks.len() == 0 {
+            return Vec::new();
+        }
+        let stem: String = scratch(commands::target(dir).as_str(), asks.as_str());
+        let readers: String = text::cat2(stem.as_str(), ".jsonl");
+        let was: String = text::cat2(stem.as_str(), ".old.bmb");
+        let now: String = text::cat2(stem.as_str(), ".new.bmb");
+        write_out(was.as_str(), joined(fo).as_slice());
+        write_out(now.as_str(), joined(fnow).as_slice());
+        let mut w: Vec<String> = commands::two("weaken", "--readers");
+        w.push(readers.clone());
+        w.push(was.clone());
+        w.push(now.clone());
+        let o: std::process::Output = tool::bmb(w.as_slice());
+        drop_file(was.as_str());
+        drop_file(now.as_str());
+        drop_file(readers.as_str());
+        tool::eprint_bytes(o.stderr.as_slice());
+        tool::compared_rows(o.stdout.as_slice())
+    }
+
+    #[summary("How many of v are s")]
+    #[effects(pure)]
+    fn count(v: &[String], s: &str) -> (n: u64)
+        ensures n as usize <= v.len(),
+    {
+        let mut c: u64 = 0;
+        for k in 0..v.len()
+            invariant c as usize <= k,
+        {
+            if v[k] == s {
+                c = c + 1;
+            }
+        }
+        c
+    }
+
+    #[summary("The definitions of the package's own units that a dependent can name, from bmb dump texts, bmb query units and bmb hash on the files of its closure, in the order of their paths. What the compiler generates (a name with $) is left out")]
+    #[effects(alloc, io, nondet)]
+    fn definitions(own: &[String], files: &[String], edition: &str) -> Vec<Def> {
+        let rs: Vec<tool::Surface> = surfaces("dump", "texts", files);
+        let mut w: Vec<String> = commands::two("query", "units");
+        w.push(String::from("--"));
+        let us: Vec<tool::Surface> = read_rows(w.as_slice(), files);
+        let hash: Vec<String> = commands::one("hash");
+        let hs: Vec<tool::Surface> = read_rows(hash.as_slice(), files);
+        let mut defs: Vec<Def> = Vec::new();
+        for k in 0..us.len()
+            invariant k <= us.len(),
+        {
+            if us[k].kind == "const" && owns(own, us[k].path.as_str()) {
+                defs.push(Def { path: us[k].path.clone(), kind: String::from("const"), digest: us[k].hash.clone(), face: String::new() });
+            }
+        }
+        for k in 0..rs.len()
+            invariant k <= rs.len(),
+        {
+            if rs[k].caller.len() == 0 && owns(own, rs[k].path.as_str()) && !generated(rs[k].path.as_str()) {
+                add_def(&mut defs, &rs[k], rs.as_slice(), us.as_slice(), hs.as_slice(), edition);
+            }
+        }
+        defs
+    }
+
+    #[summary("The names of the packages the two closures depend on whose sources differ or that only one of them has")]
+    #[effects(alloc, io, nondet)]
+    fn deps_changed(was: &[resolve::Node], now: &[resolve::Node]) -> Vec<String> {
+        let mut v: Vec<String> = Vec::new();
+        for k in 1..was.len()
+            invariant 1 <= k,
+        {
+            if k < was.len() && !in_closure(now, &was[k]) {
+                v.push(was[k].name.clone());
+            }
+        }
+        for k in 1..now.len()
+            invariant 1 <= k,
+        {
+            if k < now.len() && !in_closure(was, &now[k]) {
+                commands::add_once(&mut v, now[k].name.as_str());
+            }
+        }
+        v
+    }
+
+    #[summary("Removes the file path that this run wrote; says so on standard error when it cannot")]
+    #[effects(alloc, io)]
+    fn drop_file(path: &str) -> () {
+        match std::fs::remove_file(path) {
+            Ok(u) => {},
+            Err(e) => { eprint_str("gotgan: compat: cannot remove "); eprint_str(path); eprint_str(": "); eprint_str(e.message.as_str()); eprint_str("\n"); },
+        }
+    }
+
+    #[summary("Where the definition path is in defs, none when it is not there")]
+    #[effects(pure)]
+    fn find(defs: &[Def], path: &str) -> (r: Option<usize>)
+        ensures match r { None => true, Some(k) => k < defs.len(), },
+    {
+        for k in 0..defs.len()
+            invariant k <= defs.len(),
+        {
+            if defs[k].path == path {
+                return Some(k);
+            }
+        }
+        None
+    }
+
+    #[summary("Whether path has a $, which only the names the compiler generates have")]
+    #[effects(pure)]
+    fn generated(path: &str) -> bool {
+        for k in 0..path.len()
+            invariant k <= path.len(),
+        {
+            if path.as_bytes()[k] == 36 {
+                return true;
+            }
+        }
+        false
+    }
+
+    #[summary("The type parameters and bounds of the function path from the text caller a caller reads of it: the head of its impl, if it is in one, and what is between its name and its parameters. A bound Fn(..) -> .. stands there as a generated trait numbered in source order, so its hash from units is written in place of its name; one that is not in units is written with edition, so that it equals none of the other edition")]
+    #[effects(alloc)]
+    fn head(caller: &str, path: &str, units: &[tool::Surface], edition: &str) -> String {
+        let mut h: String = String::new();
+        if std::str::starts_with(caller, "impl") {
+            h.push_str(text::part(caller, 0, tool::line_end(caller.as_bytes(), 0)).as_str());
+            h.push_str("\n");
+        }
+        let mut i: usize = match std::str::find(caller, "fn _") {
+            None => caller.len(),
+            Some(at) => at,
+        };
+        let unit: String = commands::unit_of(path);
+        while i < caller.len() && caller.as_bytes()[i] != 40
+            decreases caller.len() - i,
+        {
+            let e: usize = word_end(caller, i);
+            let w: String = text::part(caller, i, e);
+            if generated(w.as_str()) {
+                h.push_str(kind_hash(units, text::cat3(unit.as_str(), "::", w.as_str()).as_str(), edition).as_str());
+            } else {
+                h.push_str(w.as_str());
+            }
+            i = e;
+        }
+        h
+    }
+
+    #[summary("The hash of the interface of the function path from the rows of bmb hash, or edition when it has none there, so that it equals none of the other edition")]
+    #[effects(alloc)]
+    fn iface_of(hs: &[tool::Surface], path: &str, edition: &str) -> String {
+        for k in 0..hs.len()
+            invariant k <= hs.len(),
+        {
+            if hs[k].path == path && hs[k].iface.len() > 0 {
+                return hs[k].iface.clone();
+            }
+        }
+        String::from(edition)
+    }
+
+    #[summary("Whether the closure nodes has the package m with the same units, byte for byte")]
+    #[effects(alloc, io, nondet)]
+    fn in_closure(nodes: &[resolve::Node], m: &resolve::Node) -> bool {
+        for k in 0..nodes.len()
+            invariant k <= nodes.len(),
+        {
+            if nodes[k].name == m.name {
+                return commands::joined(nodes[k].units.as_slice()) == commands::joined(m.units.as_slice()) && text::same(sources(&nodes[k]).as_slice(), sources(m).as_slice());
+            }
+        }
+        false
+    }
+
+    #[summary("Whether d is compared by its contract")]
+    #[effects(pure)]
+    fn is_contract(d: &Def) -> bool {
+        d.kind == "fn" || d.kind == "proof fn"
+    }
+
+    #[summary("The texts of files one after another, a newline after each; ends gotgan with exit code 2 when one cannot be read")]
+    #[effects(alloc, io, nondet)]
+    fn joined(files: &[String]) -> Vec<u8> {
+        let mut v: Vec<u8> = Vec::new();
+        for k in 0..files.len()
+            invariant k <= files.len(),
+        {
+            match std::fs::read(files[k].as_str()) {
+                Ok(b) => { for m in 0..b.len() invariant m <= b.len(), { v.push(b[m]); } v.push(10); },
+                Err(e) => { eprint_str("gotgan: cannot read "); eprint_str(files[k].as_str()); eprint_str(": "); eprint_str(e.message.as_str()); eprint_str("\n"); std::process::exit(2); },
+            }
+        }
+        v
+    }
+
+    #[summary("The verdict on the old edition's definition d, and why in why: removed when the new definitions nd have none at its path, for a function or a proof fn of the same kind and type parameters same when its interface is, else what the comparison of the contracts in cs says, and for the rest same or changed by its digest")]
+    #[effects(alloc)]
+    fn judge(d: &Def, nd: &[Def], cs: &[tool::Compared], why: &mut String) -> String {
+        match find(nd, d.path.as_str()) {
+            None => String::from("removed"),
+            Some(j) => { if nd[j].kind != d.kind || nd[j].digest != d.digest { why.push_str(change(d, &nd[j]).as_str()); return String::from("changed"); } if !is_contract(d) || nd[j].face == d.face { return String::from("same"); } for k in 0..cs.len() invariant k <= cs.len(), { if cs[k].def == d.path { return by_contract(&cs[k], why); } } why.push_str("bmb weaken gave no row for it"); String::from("undecided") },
+        }
+    }
+
+    #[summary("The hash of the definition path from the rows of bmb query units, or path and edition when it has none there")]
+    #[effects(alloc)]
+    fn kind_hash(units: &[tool::Surface], path: &str, edition: &str) -> String {
+        for k in 0..units.len()
+            invariant k <= units.len(),
+        {
+            if units[k].path == path && units[k].hash.len() > 0 {
+                return units[k].hash.clone();
+            }
+        }
+        text::cat3(edition, " ", path)
+    }
+
+    #[summary("The kind of the function whose text for a caller is caller: spec fn, proof fn or fn")]
+    #[effects(alloc)]
+    fn kind_of(caller: &str) -> String {
+        match std::str::find(caller, "fn _") {
+            None => String::from("fn"),
+            Some(at) => { if at >= 5 && text::part(caller, at - 5, at) == "spec " { return String::from("spec fn"); } if at >= 6 && text::part(caller, at - 6, at) == "proof " { return String::from("proof fn"); } String::from("fn") },
+        }
+    }
+
+    #[summary("Whether path names one of the units own as the first component of a path in it: the definition's unit, or for a function or pair of a trait impl, <T as Trait>, the unit of the type or of the trait. A dependency's paths name no unit of the package")]
+    #[effects(alloc)]
+    fn owns(own: &[String], path: &str) -> bool {
+        let mut i: usize = 0;
+        while i < path.len()
+            decreases path.len() - i,
+        {
+            let e: usize = word_end(path, i);
+            let root: bool = i == 0 || path.as_bytes()[i - 1] != 58;
+            if root && e < path.len() && path.as_bytes()[e] == 58 {
+                let w: String = text::part(path, i, e);
+                match decl::position(own, w.as_str()) {
+                    None => {},
+                    Some(k) => { return true; },
+                }
+            }
+            i = e;
+        }
+        false
+    }
+
+    #[summary("Adds the member key with how many of the verdicts v are key to the row r")]
+    #[effects(alloc)]
+    fn put_count(r: &mut String, v: &[String], key: &str) -> () {
+        text::put_u64(r, key, count(v, key));
+    }
+
+    #[summary("The rows the compiler writes for the words w and files; ends gotgan with exit code 2 when it fails, which it does not on a program that passes the checker")]
+    #[effects(alloc, io, nondet)]
+    fn read_rows(w: &[String], files: &[String]) -> Vec<tool::Surface> {
+        let o: std::process::Output = tool::bmb(commands::args_with(w, files).as_slice());
+        if o.status != 0 {
+            eprint_str("gotgan: compat: bmb ");
+            eprint_str(commands::joined(w).as_str());
+            eprint_str(" failed\n");
+            tool::eprint_bytes(o.stderr.as_slice());
+            std::process::exit(2);
+        }
+        tool::surface_rows(o.stdout.as_slice())
+    }
+
+    #[summary("Writes the row of the definition path unless its verdict is same: whether a dependent can take the new edition as far as it goes, and why not")]
+    #[effects(alloc, io)]
+    fn report(path: &str, kind: &str, verdict: &str, why: &str) -> () {
+        if verdict == "same" {
+            return;
+        }
+        let mut r: String = text::row("compat");
+        text::put_str(&mut r, "def", path);
+        text::put_str(&mut r, "kind", kind);
+        text::put_str(&mut r, "verdict", verdict);
+        text::put_bool(&mut r, "compatible", verdict == "added" || verdict == "compatible");
+        if why.len() > 0 {
+            text::put_str(&mut r, "why", why);
+        }
+        text::emit(r.as_str());
+    }
+
+    #[summary("A path t/compat-K that this run alone uses: the first K for which t/compat-K.jsonl did not exist, which is made with the text asks. Ends gotgan with exit code 2 when none can be made")]
+    #[effects(alloc, io)]
+    fn scratch(t: &str, asks: &str) -> String {
+        let mut why: String = String::new();
+        for k in 0..1000 {
+            let mut stem: String = text::cat2(t, "/compat-");
+            std::num::push_u64(&mut stem, k as u64);
+            match std::fs::write_new(text::cat2(stem.as_str(), ".jsonl").as_str(), asks.as_bytes()) {
+                Ok(u) => { return stem; },
+                Err(e) => { why = e.message; },
+            }
+        }
+        eprint_str("gotgan: compat: cannot write to ");
+        eprint_str(t);
+        eprint_str(": ");
+        eprint_str(why.as_str());
+        eprint_str("\n");
+        std::process::exit(2);
+    }
+
+    #[summary("The texts of the units of the package m, one after another")]
+    #[effects(alloc, io, nondet)]
+    fn sources(m: &resolve::Node) -> Vec<u8> {
+        let mut files: Vec<String> = Vec::new();
+        for k in 0..m.units.len()
+            invariant k <= m.units.len(),
+        {
+            files.push(text::cat4(m.dir.as_str(), "/src/", m.units[k].as_str(), ".bmb"));
+        }
+        joined(files.as_slice())
+    }
+
+    #[summary("The rows of bmb a b on files")]
+    #[effects(alloc, io, nondet)]
+    fn surfaces(a: &str, b: &str, files: &[String]) -> Vec<tool::Surface> {
+        let w: Vec<String> = commands::two(a, b);
+        read_rows(w.as_slice(), files)
+    }
+
+    #[summary("Whether c can be in a name: a letter, a digit, _ or $")]
+    #[effects(pure)]
+    fn word_byte(c: u8) -> bool {
+        97 <= c && c <= 122 || 65 <= c && c <= 90 || 48 <= c && c <= 57 || c == 95 || c == 36
+    }
+
+    #[summary("Where the word at i of s ends: the next byte that cannot be in a name, or i + 1 when s has none at i")]
+    #[effects(pure)]
+    fn word_end(s: &str, i: usize) -> (r: usize)
+        requires i < s.len(),
+        ensures i < r && r <= s.len(),
+    {
+        let mut k: usize = i;
+        while k < s.len() && word_byte(s.as_bytes()[k])
+            invariant i <= k, k <= s.len(),
+            decreases s.len() - k,
+        {
+            k = k + 1;
+        }
+        if k == i {
+            return i + 1;
+        }
+        k
+    }
+
+    #[summary("Writes b to the file path; ends gotgan with exit code 2 when it cannot")]
+    #[effects(alloc, io)]
+    fn write_out(path: &str, b: &[u8]) -> () {
+        match std::fs::write(path, b) {
+            Ok(u) => {},
+            Err(e) => { eprint_str("gotgan: compat: cannot write "); eprint_str(path); eprint_str(": "); eprint_str(e.message.as_str()); eprint_str("\n"); std::process::exit(2); },
+        }
+    }
+}

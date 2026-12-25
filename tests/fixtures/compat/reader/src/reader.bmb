@@ -1,0 +1,38 @@
+#[summary("Rests on every part of the library span: what gotgan compat calls compatible must leave it proved")]
+mod reader {
+    struct Mine { v: u64 }
+
+    impl span::Sized for Mine {
+        #[effects(pure)]
+        fn size(self: &Mine) -> u64 {
+            self.v
+        }
+    }
+
+    #[effects(alloc)]
+    #[uses(span::inside, span::ordered, span::small)]
+    fn all(a: u64) -> (r: u64)
+        requires a <= 100,
+        ensures r >= a, r >= 3,
+    {
+        let s: span::Span = span::Span { lo: 1, hi: 2 };
+        let l: u64 = s.low();
+        assert(l == 1);
+        let z: u64 = s.size();
+        assert(z <= 2);
+        let m: Mine = Mine { v: 3 };
+        let p: u64 = span::pick::<Mine>(&m) % 5;
+        let t: u64 = span::tiny(9);
+        let n: u64 = span::name(4);
+        let c: u64 = span::capped(span::LIMIT);
+        assert(c <= 1000);
+        span::larger(a, 3)
+    }
+
+    proof fn lem(x: u64)
+        requires x < 5,
+        ensures x < 10,
+    {
+        span::small_is_under(x);
+    }
+}

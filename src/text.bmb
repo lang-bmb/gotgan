@@ -59,6 +59,21 @@ mod text {
         }
     }
 
+    #[summary("The bytes from a to b of s as text, empty when they are not UTF-8")]
+    #[effects(alloc)]
+    fn part(s: &str, a: usize, b: usize) -> String {
+        let mut v: Vec<u8> = Vec::new();
+        for k in a..b {
+            if k < s.len() {
+                v.push(s.as_bytes()[k]);
+            }
+        }
+        match String::from_utf8(v) {
+            Ok(x) => x,
+            Err(bad) => String::new(),
+        }
+    }
+
     #[summary("Writes the bytes from a to b of out, one line of a tool's output, as a line of standard output")]
     #[effects(io)]
     fn pass_line(out: &[u8], a: usize, b: usize) -> ()

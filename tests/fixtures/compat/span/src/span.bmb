@@ -1,0 +1,97 @@
+#[summary("Spans of numbers, the old edition of the comparisons of gotgan compat")]
+mod span {
+    const LIMIT: u64 = 1000;
+
+    trait Mark {}
+
+    #[summary("What has a size")]
+    trait Sized {
+        #[effects(pure)]
+        fn size(self: &Self) -> u64;
+
+        #[effects(pure)]
+        fn unit(self: &Self) -> u64 {
+            1
+        }
+    }
+
+    #[summary("From lo up to hi")]
+    #[invariant(ordered)]
+    struct Span { lo: u64, hi: u64 }
+
+    impl Span {
+        #[effects(pure)]
+        fn low(self: &Span) -> (r: u64)
+            ensures r == self.lo,
+        {
+            self.lo
+        }
+    }
+
+    impl Mark for Span {}
+
+    impl Sized for Span {
+        #[effects(pure)]
+        fn size(self: &Span) -> (r: u64)
+            ensures r <= self.hi,
+        {
+            0
+        }
+    }
+
+    #[effects(pure)]
+    fn capped(a: u64) -> (r: u64)
+        requires a <= LIMIT,
+        ensures r <= LIMIT,
+    {
+        a
+    }
+
+    spec fn inside(x: u64) -> bool {
+        small(x)
+    }
+
+    #[summary("The larger of a and b")]
+    #[effects(pure)]
+    fn larger(a: u64, b: u64) -> (r: u64)
+        requires a <= 100,
+        ensures r >= a, r >= b,
+    {
+        if a >= b {
+            a
+        } else {
+            b
+        }
+    }
+
+    #[effects(alloc)]
+    fn name(x: u64) -> u64 {
+        x
+    }
+
+    spec fn ordered(s: &Span) -> bool {
+        s.lo <= s.hi
+    }
+
+    #[effects(pure)]
+    fn pick<T: Sized>(x: &T) -> u64 {
+        7
+    }
+
+    spec fn small(x: u64) -> bool {
+        x < 10
+    }
+
+    proof fn small_is_under(x: u64)
+        requires x < 5,
+        ensures x < 10,
+    {}
+
+    #[effects(pure)]
+    #[uses(inside, small)]
+    fn tiny(x: u64) -> u64
+        requires x < 10,
+    {
+        x
+    }
+}
