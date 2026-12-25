@@ -27,7 +27,8 @@
 #      nothing when a program does not pass the checker or a file holds a unit
 #      it is not named after (1);
 #   9. `gotgan compat` on editions of the package span (tests/fixtures/compat),
-#      each made from it by one edit: the same edition, a changed body, a
+#      each made from it by one edit: the same edition, a changed body (of a
+#      function and of an impl's function), an added `impl`, a
 #      stronger, an incomparable and a weaker contract, definitions added,
 #      removed and moved, and changed signatures, bounds, effects, types,
 #      constants, spec fns and trait functions; then a changed dependency,
@@ -268,6 +269,10 @@ judged() {
 edition span base
 expect 0 '"defs":18,"same":18,"compatible":0,"added":0,"removed":0,"weakened":0,"signature":0,"changed":0,"undecided":0,"deps_changed":\[\],"ok":true' compat "$work/ed/base/span" "$work/ed/base/span"
 judged 0 '"same":18,.*"ok":true' body 's/^        7$/        8/' 's/^        a$/        a + 0/' 's/if a >= b/if a > b/' 's/The larger of/The maximum of/'
+# A contract does not depend on the bodies of an impl's functions, nor on what else
+# implements the trait.
+judged 0 '"same":18,.*"ok":true' impl_body 's/^            0$/            self.hi/'
+judged 0 '"same":18,"compatible":0,"added":3,.*"ok":true' impl_added 's/^    spec fn small(/    struct Extra { a: u64 }\n\n    impl Sized for Extra {\n        #[effects(pure)]\n        fn size(self: \&Extra) -> u64 {\n            1\n        }\n    }\n\n&/'
 judged 0 '"def":"span::larger","kind":"fn","verdict":"compatible","compatible":true' better 's/a <= 100,/a <= 200,/' 's/ensures r >= a, r >= b/ensures r >= a, r >= b, r == a || r == b/'
 judged 0 '"added":2,.*"ok":true' added 's/^    spec fn small(/    #[effects(pure)]\n    fn extra() -> u64 {\n        1\n    }\n\n    struct Extra { a: u64 }\n\n&/'
 judged 1 '"def":"span::larger","kind":"fn","verdict":"weakened","compatible":false,"why":"new requires a <= 10, counterexample a = 11' requires 's/a <= 100,/a <= 10,/'
