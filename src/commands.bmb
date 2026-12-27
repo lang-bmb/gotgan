@@ -298,6 +298,21 @@ mod commands {
         v
     }
 
+    #[summary("How many of the definitions at paths are the package's own (the first of nodes)")]
+    #[effects(alloc)]
+    fn owned(nodes: &[resolve::Node], paths: &[String]) -> u64 {
+        let mut n: u64 = 0;
+        for k in 0..paths.len()
+            invariant k <= paths.len(),
+        {
+            match owner(nodes, unit_of(paths[k].as_str()).as_str()) {
+                None => {},
+                Some(v) => { if v == 0 { n = n.saturating_add(1); } },
+            }
+        }
+        n
+    }
+
     #[summary("The package of the closure nodes that has the unit u, none when no package has it")]
     #[effects(pure)]
     fn owner(nodes: &[resolve::Node], u: &str) -> (r: Option<usize>)
@@ -328,6 +343,19 @@ mod commands {
         }
         hint(rs.as_slice(), nodes);
         tool::eprint_bytes(o.stderr.as_slice());
+    }
+
+    #[summary("Adds to the row r how far the contracts of the package's own functions go: how many fix what the function gives back (result_fixed), how many are not shown to (result_open), and how many functions have no ensures (no_ensures). It asks bmb lint; nothing is added when the compiler does not say. The verdict does not depend on it")]
+    #[effects(alloc, io, nondet)]
+    fn put_widths(r: &mut String, nodes: &[resolve::Node], files: &[String]) -> () {
+        let mut w: Vec<String> = one("lint");
+        w.push(String::from("--select"));
+        w.push(String::from("W0918"));
+        let o: std::process::Output = tool::bmb(args_with(w.as_slice(), files).as_slice());
+        match tool::widths(o.stdout.as_slice()) {
+            None => {},
+            Some(x) => { text::put_u64(r, "result_fixed", owned(nodes, x.fixed.as_slice())); text::put_u64(r, "result_open", owned(nodes, x.open.as_slice())); text::put_u64(r, "no_ensures", owned(nodes, x.none.as_slice())); },
+        }
     }
 
     #[summary("The unit of the first path written between backquotes in the message of a diagnostic line, A in `A::..`, none when there is none")]
@@ -656,6 +684,9 @@ mod commands {
         text::put_u64(&mut r, "escapes", escapes);
         text::put_u64(&mut r, "trusted", trusted);
         text::put_u64(&mut r, "termination_unproved", endless);
+        if proved {
+            put_widths(&mut r, nodes, fs.as_slice());
+        }
         text::put_bool(&mut r, "declared", declared);
         text::put_strs(&mut r, "std", p.std.as_slice());
         text::put_strs(&mut r, "packages", reached(nodes).as_slice());

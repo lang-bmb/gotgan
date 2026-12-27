@@ -12,6 +12,9 @@ mod tool {
     #[summary("What gotgan reads of one row of bmb query units, bmb dump texts or bmb hash: the path it is about, the kind of definition, its hash, the hash of its interface and the text a caller reads. A member that is missing reads as empty text")]
     struct Surface { path: String, kind: String, hash: String, iface: String, caller: String }
 
+    #[summary("What bmb lint says of the contracts of the functions of a program, by path: those that fix what the function gives back, those not shown to, and the functions that say nothing")]
+    struct Widths { fixed: Vec<String>, open: Vec<String>, none: Vec<String> }
+
     #[summary("Adds to why the clauses in the array member key of the row d of t, each with what its member detail says after sep and the predicates in its member opaque")]
     #[effects(alloc)]
     #[uses(std::json::after, std::json::doc_sound, std::json::node_count, std::json::nodes_in, std::json::of_text, std::json::parsed, std::json::some_node)]
@@ -240,6 +243,24 @@ mod tool {
         Some(Surface { path: path, kind: text_of(&d, t, "def_kind"), hash: text_of(&d, t, "hash"), iface: text_of(&d, t, "iface"), caller: text_of(&d, t, "caller") })
     }
 
+    #[summary("The member det of the row of bmb lint on the line t, none when it has none")]
+    #[effects(alloc)]
+    #[uses(std::json::after, std::json::doc_sound, std::json::node_count, std::json::nodes_in, std::json::of_text, std::json::parsed, std::json::some_node)]
+    fn read_widths(t: &[u8]) -> Option<Widths> {
+        if t.len() > 16777216 {
+            return None;
+        }
+        let d: std::json::Doc = std::json::parse(t)?;
+        if d.kind(0) != 6 {
+            return None;
+        }
+        let o: usize = d.member(t, 0, "det")?;
+        if d.kind(o) != 6 {
+            return None;
+        }
+        Some(Widths { fixed: strings_at(&d, t, o, "fixed")?, open: strings_at(&d, t, o, "open")?, none: strings_at(&d, t, o, "none")? })
+    }
+
     #[summary("The rows of the output of bmb reads, one for each line that is a definition's row")]
     #[effects(alloc)]
     fn reads_rows(out: &[u8]) -> Vec<Reads> {
@@ -291,6 +312,32 @@ mod tool {
             Ok(o) => Ok(o),
             Err(e) => Err(text::cat4("cannot run ", prog, ": ", e.message.as_str())),
         }
+    }
+
+    #[summary("The strings in the array member key of the object at o of t, none when it is missing or not an array")]
+    #[effects(alloc)]
+    #[uses(std::json::after, std::json::doc_sound, std::json::node_count, std::json::nodes_in, std::json::of_text, std::json::parsed, std::json::some_node)]
+    fn strings_at(d: &std::json::Doc, t: &[u8], o: usize, key: &str) -> Option<Vec<String>>
+        requires std::json::of_text(d, t), o < d.nodes.len(),
+    {
+        let a: usize = d.member(t, o, key)?;
+        if d.kind(a) != 5 {
+            return None;
+        }
+        let mut v: Vec<String> = Vec::new();
+        let end: usize = d.next(a);
+        let mut c: usize = a + 1;
+        while c < end
+            invariant a < c, c <= d.nodes.len(), end <= d.nodes.len(),
+            decreases end - c,
+        {
+            match d.string_value(t, c) {
+                None => {},
+                Some(x) => v.push(x),
+            }
+            c = d.next(c);
+        }
+        Some(v)
     }
 
     #[summary("The rows of the output of bmb query units, bmb dump texts or bmb hash, one for each line that names a path")]
@@ -366,5 +413,27 @@ mod tool {
             c = d.next(c);
         }
         s
+    }
+
+    #[summary("What the member det of the last row of the output of bmb lint --select W0918 says, none when no row has it (a compiler older than the member)")]
+    #[effects(alloc)]
+    fn widths(out: &[u8]) -> Option<Widths> {
+        let mut last: Option<Widths> = None;
+        let mut i: usize = 0;
+        while i < out.len()
+            invariant i <= out.len(),
+            decreases out.len() - i,
+        {
+            let e: usize = line_end(out, i);
+            match read_widths(&out[i..e]) {
+                None => {},
+                Some(w) => { last = Some(w); },
+            }
+            if e >= out.len() {
+                return last;
+            }
+            i = e + 1;
+        }
+        last
     }
 }
