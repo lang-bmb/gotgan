@@ -15,7 +15,8 @@
 #      executables, a unit name in two packages, the same package at two
 #      directories (2); a package used but not declared, a declared package
 #      not used, an escape hatch in a dependency (verify, 1); a call to a
-#      package outside the closure (check, 1);
+#      package outside the closure, and to a unit by a misspelt name, which
+#      the message corrects (check, 1);
 #   5. `gotgan new` in a fresh directory, then check, verify and test of the
 #      package it wrote, and the names and places `new` refuses (2);
 #   6. command lines it refuses (2);
@@ -50,11 +51,11 @@ fi
 work=$(mktemp -d)
 trap 'wait; rm -rf "$work"' EXIT
 failed=0
-fresh() { mkdir -p "$1" && tar -C "$root" --exclude=target --exclude=.bmb-cache -cf - package.json src tests | tar -C "$1" -xf -; }
+fresh() { mkdir -p "$1" && tar -C "$root" --exclude=target --exclude=.bmb-cache -cf - package.json packages src tests | tar -C "$1" -xf -; }
 fresh "$work/copy"
 fixtures="$work/copy/tests/fixtures"
 
-mapfile -t srcs < <(ls "$root"/src/*.bmb | sort)
+mapfile -t srcs < <(ls "$root"/src/*.bmb "$root"/packages/*/src/*.bmb | sort)
 if ! "$BMB" build "${srcs[@]}" -o "$work/gotgan" > "$work/build.log" 2>&1; then
     grep -v '"status":"verified"' "$work/build.log" >&2
     echo "check: gotgan does not build" >&2
@@ -164,6 +165,7 @@ expect 1 '`unused` declares the package `twice` in deps.packages, but its units 
 expect 1 '"escapes":1,.*"packages":\["esc_lib"\],"ok":false' --package "$deps/esc_user" verify
 expect 1 '`twice` is not a unit of this package or of a package in its deps.packages' --package "$deps/undeclared" check
 expect 1 '"code":"E0304"' --package "$deps/undeclared" verify
+expect 1 'deps.packages\); the nearest unit is `twice`' --package "$deps/misspelt" check
 
 # 5. A new package.
 (cd "$work" && "$gotgan" new demo > "$work/new.out" 2>&1) || {

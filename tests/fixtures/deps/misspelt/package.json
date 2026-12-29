@@ -1,0 +1,16 @@
+{
+  "name": "misspelt",
+  "version": "0.1.0",
+  "summary": "Calls the unit twice by a name with two letters exchanged",
+  "units": [
+    "misspelt"
+  ],
+  "deps": {
+    "std": [],
+    "packages": {
+      "twice": {
+        "path": "../twice"
+      }
+    }
+  }
+}

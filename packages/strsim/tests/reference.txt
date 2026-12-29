@@ -1,0 +1,629 @@
+|\n|0 0 0
+|hamming\nhamming|0 0 0
+|hamming\nhammers|3 3 3
+|hamming\nh香mmüng|2 2 2
+|ham\nhamming|- 4 4
+|Friedrich Nietzs\nJean-Paul Sartre|14 14 14
+|levenshtein\nlevenshtein|0 0 0
+|kitten\nsitting|- 3 3
+|hello, world\nbye, world|- 5 5
+|öঙ香\nabc|3 3 3
+|abc\nöঙ香|3 3 3
+|The quick brown fox jumped over the angry dog.\nLorem ipsum dolor sit amet, dicta latine an eam.|- 37 37
+|\nsitting|- 7 7
+|kitten\n|- 6 6
+|damerau\ndamerau|0 0 0
+|\ndamerau|- 7 7
+|damerau\n|- 7 7
+|ca\nabc|- 3 3
+|ab\nbca|- 3 3
+|damerau\naderua|- 4 3
+|aderua\ndamerau|- 4 3
+|damerau\naderuaxyz|- 6 6
+|aderuaxyz\ndamerau|- 6 6
+|Stewart\nColbert|5 5 5
+|abcdefghijkl\nbacedfgihjlk|8 8 4
+|foobar\nofobar|2 2 1
+|specter\nspectre|2 2 1
+|a cat\nan abct|- 4 4
+|levenshtein\nlöwenbräu|- 8 8
+|\n|0 0 0
+| bbab a\n bab a|- 1 1
+|\naaccac|- 8 8
+|aéßéa🦀bb\naéßé🦀bab|3 2 2
+|ab\nbbabb|- 3 3
+| b baba a\n b baba aa|- 1 1
+|cba\n|- 3 3
+|￿香􏿿é￿ 𐀀\n￿bé￿b|- 4 4
+|aaab\nabbabbaaaa|- 7 7
+|aab bb   bb\naabbbb   bab|- 2 2
+|ac \n bcc |- 4 4
+|🦀🦀􏿿 􏿿ࠀé􏿿aéࠀ\n🦀🦀􏿿b􏿿éࠀ􏿿aaé|5 5 4
+|abbaaa\naa|- 4 4
+|\n|0 0 0
+|bccbc\naaa ab|- 8 8
+|a\n|- 1 1
+|bbbabbbb\nbbabbab|- 2 2
+|ab\naa|1 1 1
+|c c b  \nbc |- 7 7
+|￿c \nbb|- 3 3
+|bbbabbaaab\nabaaabbbabba|- 6 6
+| bbb\na abbb|- 2 2
+| ba a a \nccbb aa|- 7 7
+|cab香香\ncaba香|1 1 1
+|bbabaaabaabb\nbbbb|- 8 8
+| bb  a\n bb |- 2 2
+|\n|0 0 0
+|𐀀香￿ࠀacé\nb香a￿é|- 4 4
+|a\nbbbbbabbb|- 8 8
+|ab  b   \naab  b   |- 1 1
+|a\naab|- 3 3
+|é￿߿🦀 🦀 香🦀\néa￿߿🦀 a🦀 香🦀|- 2 2
+|bbb\nb|- 2 2
+| ba a b   \n ba  b a  |4 2 2
+| bcb\nac ba  |- 8 8
+|ba🦀 c🦀߿￿香é\nba🦀a c🦀߿￿a香é|- 2 2
+|aabbb\naabaab|- 2 2
+|aabb baab bb\naabb baa bb|- 1 1
+|aa abc\nc|- 6 6
+|\n|0 0 0
+|ababbab\nbbbbabaabba|- 6 6
+|b\nb|0 0 0
+|aabc  ca\nbcaacc|- 6 6
+|香𐀀\n香b𐀀|- 1 1
+|bbbbaaabb\nabb|- 6 6
+|ba \nba a|- 1 1
+|aabbbc \nbcbb b  c|- 7 7
+|🦀b￿c\nbaac￿|- 4 4
+|aaabbaaaabb\nababaabb|- 4 4
+| a bab b aab abaaba   ba ba b aabaabab    aba aa bbbb  aaab b bab abab aa  b  a  a  b b ab  bbaaabaaaabb aaaa aba  aba a a  abbbaab  bbb aabaa\n a bab b aab abaaba b ba ba b aabaabab    aba aa bbbb  aaaab b bab abab aa  b  a  a  b b ab  bbaaabaaaabb aaaa aba  aba a a  abbbaab  bbb aabaa|- 2 2
+|b abbcaa \ncaab|- 9 9
+|߿𐀀𐀀߿􏿿🦀\n𐀀a߿􏿿|- 3 3
+|\n|0 0 0
+|aaa abb\naa abb|- 1 1
+|b\n aaccab|- 8 8
+|香𐀀 香􏿿￿cß\n香𐀀 香􏿿bßc|3 3 2
+|ba\nbabab|- 3 3
+| b bbb bb\n bbbbb b|- 2 2
+|aab\nc|- 3 3
+|߿ca𐀀éc￿ࠀ🦀ࠀ\n߿ca𐀀céb🦀ࠀ|- 3 3
+|baba\naaaababaab|- 6 6
+|  bbbaaabb \n bbbaabab |- 3 2
+|bacb\naa c a|- 5 5
+|éa香b􏿿߿ßé ߿ࠀࠀ\naa香b􏿿bß é߿ࠀࠀ|4 4 3
+|aaabba\nab|- 4 4
+|\n|0 0 0
+|ccac\n cbabaaac|- 9 9
+|🦀\n|- 1 1
+|abbbabab\naabaaba|- 3 3
+|ab\nab|0 0 0
+|baba aa \nbac|- 7 7
+|𐀀🦀é\n🦀|- 2 2
+|abbababaab\nbbbbaabbaaba|- 5 4
+|  bb\nab bb|- 2 2
+|b  c\nb aaaa|- 7 7
+|𐀀߿abࠀ\n𐀀bࠀaa|4 4 4
+|abaabbaabaaa\nabab|- 8 8
+|a bb b\nb bb b|1 1 1
+|\n|0 0 0
+|􏿿􏿿bßa🦀\n􏿿􏿿baßab|2 2 2
+|b\nbaaaaabba|- 8 8
+|b babb a\nb bbbb a|1 1 1
+|aa\ncbb|- 5 5
+|é ࠀé߿𐀀acࠀ\naé ࠀé߿𐀀aaac|- 4 4
+|aab\nb|- 2 2
+|a bab aaab\nab aab aaab|- 2 2
+|b  c\naabbcbac |- 8 8
+|ࠀé🦀 𐀀􏿿￿c􏿿ࠀ香\nࠀé 𐀀􏿿￿a􏿿bࠀ香|7 3 3
+|ababb\nbbabab|- 2 2
+| bbb   a ab \n bbbb  a ab |1 1 1
+| baba\n |- 5 5
+|\na|- 1 1
+|aaabbbb\nababababaab|- 5 5
+| \nab|- 2 2
+| c bb\n  c |- 4 4
+|aࠀ\n|- 2 2
+|baaaaaaaa\naba|- 7 7
+|b  \nb  |0 0 0
+|a acbc\n ba  bccccac|- 9 9
+|香c𐀀￿caé🦀 ߿￿􏿿c￿߿𐀀𐀀🦀￿a߿ß߿ 𐀀香􏿿􏿿aa߿香 b ccࠀß香߿􏿿􏿿ß􏿿香🦀 b🦀 􏿿ࠀࠀ￿􏿿 􏿿🦀 香香ࠀ香香ࠀ🦀abééé𐀀éb🦀￿éa香香香🦀\n香c𐀀￿caé🦀 ߿￿􏿿c￿߿𐀀𐀀🦀￿a߿ß߿ 𐀀香􏿿aa߿b b ccࠀß香߿􏿿􏿿ß􏿿香🦀 b🦀 􏿿ࠀࠀa￿􏿿 􏿿🦀 香香ࠀ香香ࠀ🦀aébéé𐀀éb🦀￿éa香香香🦀|30 5 4
+|babaaaaabab\nbbbbbbaa|- 7 7
+| bb a\nbb |- 2 2
+|acaabbbbba\n b |- 10 10
+|ca￿c߿𐀀\nbaa￿ca߿|- 4 4
+|\n|0 0 0
+|aab bab\naaba bba|- 3 2
+|\n a  bb |- 8 8
+|߿a￿c􏿿߿ 🦀\n߿aa￿c߿􏿿a 🦀a|- 4 4
+|aa\nbbbab|- 4 4
+|bb bbab a\nbb babb a|2 2 1
+|ab\nb|- 2 2
+|香􏿿𐀀߿a􏿿 caé\n香􏿿a߿𐀀a􏿿c aé|- 4 3
+|baab\naabbaabbab|- 6 6
+|abb ab baaa\nabb ab baaa|0 0 0
+| caa\nbac|- 4 4
+|ß￿ࠀࠀ b𐀀cࠀ ߿\naß￿ࠀࠀ b𐀀cࠀ߿b|- 5 4
+|aaaaba\nbb|- 5 5
+|\n|0 0 0
+|accbc c\nacaac ba|- 7 7
+|ࠀ\na|1 1 1
+|abbbabbb\nabaaaaa|- 5 5
+|ab\nb|- 1 1
+|bbabbb\ncc |- 9 9
+|ࠀ 香\naࠀ香|2 2 2
+|ababaabbba\nabbbababbabb|- 4 4
+| bbb\n bbab|- 1 1
+|cb ca a c \nc aabcc|- 6 6
+|߿ß ßa\n߿ßa|- 2 2
+|aaaabbabbbab\nabbb|- 8 8
+|bbbb  \nbbbb  |0 0 0
+|\n|0 0 0
+|􏿿ࠀßaac߿\n􏿿ࠀßbaac߿a|- 2 2
+|b\nabbabaaaa|- 8 8
+| b b bab\na b b bab|- 1 1
+|c \ncbbc|- 4 4
+|􏿿￿ß𐀀éc߿a\n􏿿bß𐀀éca߿|3 3 2
+|bbb\na|- 3 3
+|ab abb b a\nab ab b a|- 1 1
+| cbb\nc cb|- 7 7
+| c香ß￿🦀aßa香\n ac香ß🦀￿aß香|7 4 3
+|aabaa\naabaaa|- 1 1
+|baab aa     \nabaa aa     |3 2 2
+| c c\n b|- 5 5
+|\n|0 0 0
+|aabaaaa\naabbbaaabaa|- 4 4
+| \n |0 0 0
+| cbaab \n abbc|- 6 6
+|c𐀀\nc𐀀|0 0 0
+|bbabbbaba\naba|- 6 6
+|ba  a aa a  aab aabb b   bbb abab baba\nba  a aa a  abb babb b   bbb abab baba|2 2 2
+|a bbb\n baa bb|- 6 6
+|香￿ \n香 a|2 2 2
+|abbabaabbaa\naaaabaaa|- 4 4
+|  aba\n abb|- 2 2
+|bbccbaa bc\n  |- 10 10
+|b􏿿香ßß𐀀\nb香􏿿ßa𐀀|3 3 2
+|\n|0 0 0
+|aa ab  \naa ab  a|- 1 1
+|a\naaca c a|- 8 8
+|￿𐀀aßaß🦀ß\n￿a𐀀aßaß🦀|7 2 2
+|aa\nabbab|- 3 3
+| ba a a b\na b a a b|3 2 2
+|c \na|- 3 3
+|香éß𐀀香🦀ࠀb￿香\n香éa𐀀ß香aࠀb￿香|- 3 3
+|abaa\nbaabababab|- 6 6
+|aabab   bab\naabab  ab ab|- 2 2
+|  b\na cba|- 5 5
+|b￿香𐀀߿ab香￿ßßa\n￿香a𐀀bab香￿ßßa|4 3 3
+|abaaaa\nab|- 4 4
+|\n|0 0 0
+|bbacba\nacaac c|- 8 8
+|􏿿\n􏿿aa|- 2 2
+|bbbabaab\nabababb|- 3 3
+|aa\naaaa|- 2 2
+|a a \nb  |- 7 7
+|￿🦀\na￿🦀a|- 2 2
+|babaaaaaaa\nabaabbaaaabb|- 5 5
+|  ab\n  ab|0 0 0
+|cbccaaababb\n acac|- 9 9
+|￿b c \nb |- 3 3
+|bbaababaaaaa\naaab|- 8 8
+|   aa \n a  aa |- 1 1
+|\n|0 0 0
+|香é􏿿􏿿􏿿ab\n香é􏿿􏿿a􏿿ba|- 3 2
+|b\nbbabaaaaa|- 8 8
+|aaaa aab\naaa aaab|2 2 1
+|\ncac a|- 5 5
+|߿香香a߿􏿿𐀀ß𐀀\n߿香香b߿a􏿿ß|- 4 4
+|bbb\nb|- 2 2
+|abbaaababb\nabbaaabaabab|- 2 2
+|aa\n aaccaac|- 8 8
+|߿ࠀ ࠀࠀ𐀀𐀀 ߿𐀀香\n߿ࠀ ࠀࠀba𐀀b߿𐀀香|- 3 3
+|bbbbb\nbaabbb|- 2 2
+|ba abb  abb \nba ab  aabb |2 2 2
+|b  ab \nab|- 4 4
+|\n|0 0 0
+|bbbbaab\nbbbbabbaaab|- 4 4
+| \n |0 0 0
+|aacccba\nabb aa|- 6 6
+| 􏿿ß߿香 𐀀ࠀ￿￿🦀ß߿bbé􏿿 é􏿿香é𐀀 bc߿ࠀ￿￿߿ࠀc香ࠀ𐀀􏿿é🦀߿香߿a𐀀￿  b􏿿cé􏿿aé߿𐀀𐀀香🦀a ࠀࠀé𐀀￿cࠀé￿߿߿￿香ࠀ߿a￿ࠀß香🦀cß􏿿߿🦀ccé🦀é􏿿߿ßca🦀￿香߿b cßé🦀𐀀🦀ß 🦀𐀀caa￿߿ࠀ􏿿香éßc𐀀香b ࠀé香🦀b ࠀb߿𐀀cß߿ a🦀􏿿é𐀀􏿿߿􏿿é bc￿ß  􏿿aa🦀ࠀ߿cࠀa𐀀🦀aab\n 􏿿ß߿香 𐀀ࠀ￿￿🦀ß߿bbé􏿿 é􏿿香é𐀀 bc߿ࠀ￿￿߿ࠀc香ࠀ𐀀􏿿é🦀߿香߿a𐀀￿  b􏿿cé􏿿aé߿𐀀𐀀香🦀a ࠀࠀé𐀀￿cࠀé￿߿߿￿香ࠀ߿a￿ࠀß香🦀cß􏿿߿🦀cc🦀é􏿿߿ßca🦀￿香߿b cßéb𐀀🦀ß 🦀𐀀caa￿߿ࠀ􏿿香éßc𐀀香b ࠀé香🦀b ࠀb߿𐀀cßa߿ a🦀􏿿é𐀀􏿿߿􏿿é bc￿aß  􏿿aa🦀ࠀ߿cࠀa𐀀🦀aab|- 4 4
+|babaabbab\nabb|- 6 6
+|a b\na b|0 0 0
+|baa c cc\n cbb ba ba|- 8 8
+|߿ 🦀c\n߿ aaa🦀b|- 4 4
+|abababbaaba\nbaaabbba|- 4 4
+|aab  \naab b|1 1 1
+|acc a a\nca|- 8 8
+|c߿éé\nbé߿|- 4 4
+|\n|0 0 0
+|b aa bb\nb a b|- 2 2
+| \na cabcc|- 8 8
+|é߿cßb￿ß𐀀\n߿bßbß￿𐀀|- 4 3
+|ba\nbabba|- 3 3
+|   bb ab \na   bb a |5 2 2
+| b\n |- 2 2
+| 香ࠀéba🦀 𐀀ࠀ\n 香ࠀébaa🦀b𐀀a|- 3 3
+|babb\naabbbbabab|- 6 6
+|ab abb aabb\naab abba abb|- 3 2
+|c  ac\nac |- 6 6
+|￿香􏿿香􏿿cß🦀ࠀ𐀀߿􏿿\n￿香􏿿香􏿿ß🦀ࠀ𐀀a߿􏿿|5 2 2
+|abaaaa\nba|- 4 4
+|\naa|- 2 2
+|c baac\nbb c b c |- 8 8
+|􏿿\nb|1 1 1
+|abaabbaa\nabaaaba|- 2 2
+|a \na |0 0 0
+|abaaacbc\nbac|- 6 6
+|bß🦀\nb🦀|- 1 1
+|aabbabbbba\naabababaaaaa|- 5 5
+|abba\nabba|0 0 0
+|b  cc    \n aaaacab|- 10 10
+|￿🦀bca\nb🦀abbb|- 4 4
+|baaaaaabbaab\naabb|- 8 8
+| baaba\nabaaba|1 1 1
+|\n|0 0 0
+|香𐀀c香 c\n香香 ac|- 3 3
+|b\nabbabaaab|- 8 8
+|  a aa  \n a aaa  |3 2 2
+|ca\nacb |- 4 4
+|߿c߿bࠀ߿ࠀ\n߿bbࠀbࠀ|- 3 3
+|bba\nb|- 2 2
+|  baab a  \n  babaa a  |- 2 2
+| bba\nc cc aac|- 8 8
+|香c🦀𐀀c🦀b香éa\nbac🦀𐀀c🦀b香aé|- 4 3
+|bbaba\nbabbaa|- 3 2
+|a   b  baaab\na   b b aaab|2 2 1
+|cbc a\n  |- 5 5
+|\na|- 1 1
+|baaaaaa\naaabababbab|- 6 6
+|abbbb aba bb b baa  aaabaaaaaaab aaaa b baaaababb  b  b bababb b a  bab bbabb bb a bb aaaaaabba a aba  a bbabaaba  aaabab   bba a a b a\nabbbb aba bb b baa  aaabaaaaaaab aaaa b baaaababb  b  b bababb b a  bab bbabb bb a bb aaaaaabba a abab a bbabaaba  aaabab   bbaa a a b a|- 2 2
+|b b  b\ncbb baa|- 7 7
+|香c\nc|- 1 1
+|babbbabba\nbaa|- 6 6
+|abb\nbab|2 2 1
+|ab b  ba\nbbaa a  b c|- 8 7
+|ࠀ𐀀߿߿\nࠀb߿|- 2 2
+|bbaabaaabba\nbbababab|- 4 4
+|  baa\n  abaa|- 1 1
+|cc     b ccc\n a b|- 9 9
+|香￿ß  \nbß￿  a|- 4 3
+|\n|0 0 0
+|a b ab \nab  ab |2 2 1
+| \n bbbc |- 8 8
+|aࠀ￿香b􏿿 \naࠀ￿a香ba􏿿a|- 3 3
+|ba\nbaaba|- 3 3
+| a   babb\n a b bbb|- 2 2
+|bab\nb|- 2 2
+|香éaß𐀀ࠀc߿ßa\nbbß𐀀ࠀac߿ßa|6 4 4
+|bbbb\naaababbaba|- 6 6
+|ba baabbb  \nba abaabbbb |- 2 2
+|ba \nbab|- 3 3
+|􏿿🦀 béß￿ b ࠀ߿\nab ébß￿ b ࠀ߿|4 4 3
+|aabaaa\nbb|- 5 5
+|\na|- 1 1
+|bcaa \ncab bcca  |- 7 7
+|b\nba|- 1 1
+|abaaabba\nabaabaa|- 2 2
+|aa\naaa|- 1 1
+| b baba\nc |- 8 8
+|￿é߿\na￿é߿|- 1 1
+|baababbbba\nabbaaaaabbab|- 6 5
+| a b\na a b|- 1 1
+|accc baaac\ncbb cbb|- 9 9
+|🦀߿ßa\n🦀߿aßa|- 3 3
+|aaabbabbabab\nabba|- 8 8
+|   a b\n  a a b|- 1 1
+|\n|0 0 0
+|b𐀀ßß香􏿿\nbß􏿿香|- 3 3
+|b\naababaabb|- 8 8
+|b   a aa\nb  abaa|- 2 2
+|ac\na b|- 4 4
+|香🦀􏿿cc香߿é\n香􏿿cac香a߿é|- 3 3
+|bab\nb|- 2 2
+| baa bb bb\n baaa bb bb|- 1 1
+|ba \n aab |- 7 7
+|ab香🦀ß香 𐀀香􏿿\na🦀香ß香𐀀 香􏿿|- 5 4
+|ababb\nbbbaab|- 3 3
+|b  aab abaab\nb  aabb baab|2 2 2
+|acb\n  |- 6 6
+|é𐀀􏿿香￿c ß香￿𐀀bb ß￿ 􏿿𐀀c香céࠀéb ß香aß🦀香香香b ߿cࠀ߿bcéa b￿🦀céࠀß￿ࠀc🦀ß𐀀🦀ß香ࠀ🦀bc￿ࠀ香􏿿bß𐀀߿􏿿aࠀ\né􏿿𐀀香￿c ßb￿𐀀bb ß￿ 􏿿𐀀c香céࠀéb ß香aß🦀香香香b ߿cࠀ߿bcéa b￿🦀céࠀß￿ࠀc🦀ß𐀀🦀ß香ࠀ🦀bc￿ࠀ香􏿿bß𐀀߿􏿿aࠀ|3 3 2
+|abababb\nbababbaaaaa|- 6 6
+| \n |0 0 0
+|b c cbc\nb a acc|- 3 3
+| ß\naß|1 1 1
+|abbababaa\nabb|- 6 6
+|ba \nbaa |- 1 1
+|a abbc \n b abcc b |- 7 7
+|߿bࠀc\n߿abࠀca|- 2 2
+|ababbabbabb\naababbab|- 3 3
+| bbb \n abb b|- 2 2
+|c b   c ab\nca|- 9 9
+|ࠀ𐀀ßࠀ￿ß\nࠀ𐀀ࠀ￿ß|- 1 1
+|\n|0 0 0
+|bb ab a\nbba aba|4 2 2
+| \na c  aaac|- 8 8
+|ß𐀀a߿香￿ßb\nba߿香a￿ßb|5 3 3
+|bb\nbbaab|- 3 3
+|baa b  bb\nbaa ba a bb|- 2 2
+|aac\na|- 2 2
+|éࠀß߿🦀􏿿𐀀ac\nࠀß߿b􏿿𐀀bc|- 4 4
+|babb\nbaaababaab|- 6 6
+|    b  babb\n   a b  babb|- 1 1
+|a ba\nccb |- 4 4
+|香a𐀀a ߿b߿ࠀß￿\n香a𐀀a ߿baࠀß￿|- 2 2
+|abbbaa\nab|- 4 4
+|\na|- 1 1
+|c  ab\n bcc cbba|- 8 8
+|􏿿\na􏿿a|- 2 2
+|ababbaaa\naababaa|- 3 2
+| b\nab |- 2 2
+|caabc  a\nc a|- 6 6
+|𐀀􏿿ß\n􏿿bß|2 2 2
+|bbaaaaaaab\nabaabaababab|- 4 4
+|aa  \naa  a|- 1 1
+|ca a  cbc\naa bba|- 7 7
+|a􏿿ßß🦀\n􏿿abbß🦀|- 3 3
+|babaaaaabbba\naaba|- 8 8
+|  aa b\n  aa b|0 0 0
+|\n|0 0 0
+|🦀￿香ß 香\nba￿香ß香|6 3 3
+|a\naababaaab|- 8 8
+|  ab ba \n  ab a |- 1 1
+|ab\nbaac |- 4 4
+|ßé􏿿🦀b a\nßé􏿿🦀 aab|3 3 3
+|aab\na|- 2 2
+| ababaa ab\n babab ab|- 2 2
+|  \nbbacbacab|- 9 9
+|ࠀ 香 𐀀߿ࠀéé￿\nࠀ 𐀀߿ࠀbé￿é|- 5 4
+|ababa\nababba|- 1 1
+|aaaa     baba     b abba b  abb\naaaa b   baba     b aba b  abb|- 2 2
+|  caa\nc|- 5 5
+|\na|- 1 1
+|aaabaab\nabbabbaabbb|- 5 5
+|b\nb|0 0 0
+|baa b \nbaba |- 5 5
+|b𐀀\naba𐀀b|- 3 3
+|aabbabbba\naab|- 6 6
+|aba\nba|- 1 1
+|abcbcc\nca ca cac  a|- 9 9
+|🦀 ߿é\n🦀é|- 2 2
+|abababaaaaa\naabbabbb|- 6 6
+| b  a\n bba a|- 2 2
+|bc c aac\ncb|- 9 9
+|߿𐀀éßࠀ\n߿𐀀aéß|3 2 2
+|\n|0 0 0
+|ba  bb \nbaa  bba |- 2 2
+|b\n c aba|- 8 8
+|߿￿🦀b éé\nb￿🦀b éé|3 3 2
+|aa\nabaaa|- 3 3
+|aabb ab a\naaabb abba|- 2 2
+|aac\n |- 3 3
+|߿ࠀa￿􏿿香  🦀\n߿ࠀa￿􏿿香a ba|- 3 3
+|bbaa\nabaaababba|- 6 6
+|ab bbaaabba\nab bbaaaabba|- 1 1
+|  cb\ncbaa|- 5 5
+|߿􏿿bb香􏿿é🦀￿ࠀ\n߿􏿿bab香􏿿éa🦀￿ࠀaa|- 4 4
+|babbaa\nab|- 4 4
+|\n|0 0 0
+|aaa   \nc aacaa ac|- 6 6
+|🦀\na|1 1 1
+|bbabbabb\nabbaaab|- 4 4
+|  \n |- 1 1
+|b   a \nbaa|- 7 7
+|߿ß香\n|- 3 3
+|aabbabbbba\nbbaaababaaaa|- 6 6
+|a   \na  |- 1 1
+|bb  ba\na cccbb|- 9 9
+|￿ࠀ􏿿􏿿􏿿\naࠀ￿􏿿􏿿􏿿a|- 3 3
+|aaabbbaababa\nbaab|- 8 8
+|aabab \naaa b|- 3 2
+|\n|0 0 0
+|􏿿éca￿𐀀ࠀ\na􏿿éca𐀀ࠀa|- 3 3
+|b\naaabbabbb|- 8 8
+|aa baa a\naa baa|- 2 2
+|a \ncb  |- 4 4
+|香߿􏿿ßc香ß￿￿\na香߿􏿿ac香￿ß￿|- 4 3
+|bba\nb|- 2 2
+|  ba  bbb \n b a  bbab |- 3 2
+|ac \ncbc bacb|- 7 7
+|ß￿􏿿 ࠀcc߿￿ࠀacéb🦀b􏿿🦀􏿿cࠀ🦀écéc香é香𐀀c߿🦀a cbéa香ß𐀀𐀀bß߿߿ 🦀􏿿a香ࠀ𐀀c߿c􏿿béaéé￿￿߿a􏿿𐀀߿bß𐀀aࠀࠀ￿acß􏿿􏿿￿cࠀ🦀￿ ߿߿􏿿􏿿 ß􏿿é香🦀香éࠀ߿ࠀbࠀcß􏿿c香b߿ß香𐀀￿߿b ߿𐀀ß߿￿a ߿𐀀􏿿ccbéb￿香߿cß߿߿𐀀 ࠀ𐀀 ߿𐀀߿香香香é🦀ßࠀ􏿿b߿b a\nß￿􏿿 ࠀcc߿bࠀacéb🦀b􏿿🦀􏿿cࠀ🦀écéc香é香𐀀c߿🦀a cbéa香ß𐀀𐀀bß߿߿ 🦀􏿿a香ࠀ𐀀c߿c􏿿béaéé￿￿߿a􏿿𐀀߿bß𐀀aࠀࠀ￿acß􏿿􏿿￿cࠀ🦀￿ ߿߿􏿿􏿿 ß􏿿é香🦀香éࠀ߿ࠀbࠀcß􏿿c香b߿ß香￿𐀀߿b ߿𐀀ß߿￿a ߿𐀀􏿿ccbéb￿香߿cß߿߿𐀀 ࠀ𐀀 b߿𐀀߿香香香é🦀ßࠀ􏿿b߿b a|4 4 3
+|abbbb\nbbbabb|- 2 2
+|aa  b abb  a\naa  b abb a|- 1 1
+|ca a c\n b|- 5 5
+|\na|- 1 1
+|abababa\nbabbbbababa|- 4 4
+|a\n|- 1 1
+|b b c\n a aac|- 5 5
+|aa\na|- 1 1
+|abbbabbaa\nbaa|- 6 6
+|a  \nba |2 2 2
+|abb cabc\nbaabbbc bbc|- 5 5
+|a   \nab  a |- 2 2
+|baaabaabbbb\nbbbaabba|- 5 5
+|     \n    b|1 1 1
+|abacb ac\naaca|- 8 8
+|c ß￿𐀀\nc ßba𐀀b|- 3 3
+|\n|0 0 0
+| b a  a\n ba a a|3 2 2
+| \n abaa c|- 8 8
+|aab􏿿b𐀀߿\naab􏿿bb|- 4 3
+|ba\nababa|- 3 3
+|b  b aa b\nb  bbba b|2 2 2
+| c \n|- 3 3
+|􏿿􏿿ࠀaéa߿🦀香b\n􏿿􏿿ࠀaaé߿bbb|4 4 3
+|aabb\nbabbaababb|- 6 6
+|abbbbababb \nabbbbababb |0 0 0
+|abb\ncabc|- 4 4
+|🦀𐀀ßéࠀ￿🦀ac香a\na🦀𐀀ßéࠀa￿🦀a香ba|- 4 4
+|bbabba\nab|- 4 4
+|\n|0 0 0
+|cabca b\nb   c|- 9 9
+|é\na|1 1 1
+|abaaabbb\naabbaab|- 4 4
+|aa\nab|1 1 1
+|ccbcaa\nb |- 7 7
+|𐀀aࠀ\na𐀀aࠀ|- 1 1
+|abaaabbbab\nababaabbabbb|- 3 3
+| ba \n abb|3 3 2
+|baccb ac\nc cbb b|- 9 9
+| éࠀࠀ\n éaࠀࠀa|- 2 2
+|abaabbbababb\naabb|- 8 8
+|bbb bb\nbbbbb|- 1 1
+|\n|0 0 0
+|￿ cé￿\n a￿cé|6 4 4
+|a\nbaaaabaaa|- 8 8
+| b bbb b\nbb bbbb |3 3 2
+|c\ncc |- 3 3
+|é ßßß￿ß\né ß￿ßa|- 3 3
+|aaa\nb|- 3 3
+| aab   bb  aa    b aa aa bb ab a bbaa  aaa  aa  aa baaababa b   b aababb     a bba abbb  b aabbabb  abb b aba a aa a ba a b  abb\n aab   bb  aa    b aa aa bb ab a bbaa  aaa  aa  aa baaababa b   b aababb     a bba abbb  b aabbabb  abb b aba a aaa a baa a b  abb|- 2 2
+| bcb\n a b cb  |- 6 6
+|香c香 香￿c𐀀c香\n香cbb香￿ac𐀀c香|- 5 4
+|baaab\nbbbbab|- 3 3
+|ab  a b     \nab a a b b   |- 2 2
+|bcab \nc |- 4 4
+|\n|0 0 0
+|abaaabb\nbbbbbabaaab|- 6 6
+|b\nbaa|- 2 2
+|aaa ba\nbbab a|- 5 5
+|￿𐀀\n￿a𐀀a|- 2 2
+|babbaabba\nbaa|- 6 6
+|  b\n  ab|- 1 1
+|bcac acc\ncbbcabca |- 8 8
+|aß߿ \nß߿ a|4 2 2
+|bbababbabbb\nababaaba|- 5 5
+| bab \n bb |- 1 1
+|  accacc c\n ab|- 10 10
+|é𐀀cß𐀀é\néc𐀀bb𐀀é|- 3 3
+|\n|0 0 0
+| bba b \na ba b |2 2 2
+|\nacbb abbc|- 9 9
+|c ß߿香￿香\nc bb香a￿香|4 4 4
+|aa\naabab|- 3 3
+|abaaabaa \nabababaa |1 1 1
+|c\n |- 3 3
+|é￿ ￿ࠀ￿ࠀ􏿿ß߿\né ￿aࠀ􏿿ß߿|- 3 3
+|abba\nbbbabbabba|- 6 6
+|ba aab b ba\nba aabb  ba|2 2 1
+| a a \n cacca|- 4 4
+|🦀bé c߿香ࠀ香bé\n🦀bc߿香ࠀb香é|- 4 3
+|bababa\nab|- 4 4
+|\na|- 1 1
+|bc  ac\nbb aa ac|- 5 5
+|\n|- 1 1
+|aaaabaab\nbabaaab|- 3 3
+|aa\na|- 1 1
+| b bba\n |- 6 6
+|𐀀𐀀b\n𐀀b|- 1 1
+|bbaaabbbba\nabaaaabababa|- 4 4
+|b aa\nb aaaa|- 2 2
+|ba cbc\ncabc a|- 8 8
+|ß߿𐀀cb\nß𐀀߿|- 3 3
+|aaaabaabaabb\nabab|- 8 8
+| b abb\n b ab|- 1 1
+|\n|0 0 0
+|béࠀ香 c\nbbbb 香c|5 5 4
+|b\nbaaabbaaa|- 8 8
+| a abba \nba bbba |2 2 2
+|c\n ba|- 4 4
+|ß￿ßcé߿𐀀ࠀcßࠀࠀé香ࠀ ࠀ߿߿􏿿ßࠀ🦀ébß߿b􏿿𐀀香ࠀ𐀀￿bßß ࠀb𐀀￿ ࠀc􏿿߿￿𐀀￿bß𐀀𐀀c􏿿香𐀀ca🦀éa􏿿ß￿߿bac\nß￿ßcé߿𐀀ࠀcßࠀࠀé香 aࠀࠀ߿߿􏿿ßࠀ🦀ébß߿b􏿿香ࠀ𐀀￿bßß ࠀb𐀀￿ ࠀc􏿿߿￿𐀀￿bß𐀀𐀀c􏿿香𐀀ca🦀éa􏿿ß￿߿bac|17 6 5
+|bba\na|- 2 2
+|bbaaba aab\nbbaab aab|- 1 1
+|ac\ncacbabbb |- 7 7
+|􏿿ac￿香߿香ࠀ🦀b香\n􏿿aca香香߿ࠀb香|- 4 3
+|babba\naabbbb|- 3 3
+|baba b a a  \nabba b aba  |3 3 2
+|abcbc\n b|- 5 5
+|\na|- 1 1
+|abbabaa\nabaaabaaaba|- 5 5
+|b\nab|- 1 1
+|bc c  c \nc ca aa|- 4 4
+|b￿\nab￿|- 1 1
+|aabbbbabb\naaa|- 6 6
+|ab \nbab|3 2 2
+|caaaca \nabb   aab|- 9 9
+|b ࠀ􏿿\nbࠀa􏿿a|- 3 3
+|abbbaabbbbb\nbaabaabb|- 5 5
+|bbbba\nbabba|1 1 1
+|acbaccb c\n  a|- 10 10
+|߿￿🦀éb￿\n߿b🦀aéba|- 3 3
+|\n|0 0 0
+|  abbaa\n  ababa|2 2 1
+|\ncbb a|- 8 8
+|ࠀccࠀcbé🦀\nࠀccbcabé🦀|- 2 2
+|aa\nbbabb|- 4 4
+|abba aaab\nabbb aab|- 2 2
+|ca\n|- 2 2
+|ab香 🦀aa߿ 􏿿\naba香 baa߿ 􏿿a|- 3 3
+|baab\nbbbaabbbab|- 6 6
+|ba abaab bb\nba ababab b|4 2 2
+|caaba\nabc  a|- 5 5
+|ab￿🦀c􏿿🦀b𐀀cß\naab￿bc􏿿b🦀𐀀ßc|- 6 4
+|bbbbab\nbb|- 4 4
+|\n|0 0 0
+|  a ab\ncc bcbac|- 8 8
+|é\na|1 1 1
+|aabbbabb\nbbbbaba|- 3 3
+|aa\naa|0 0 0
+|acabca\nbbc|- 7 7
+|cࠀé\ncéa|2 2 2
+|aabaabbbbb\naaaaabaaaabb|- 5 5
+|a ba\na aba|- 1 1
+|acaccba\nc b bc|- 8 8
+|c香b a\n香cb ba|- 3 2
+|abababbaaaaa\nabaa|- 8 8
+|bbaab \nbbab |- 1 1
+|\n|0 0 0
+|a𐀀￿􏿿c 𐀀\na￿𐀀􏿿ac𐀀|4 4 3
+|a\nbbabbbaba|- 8 8
+| b  ba  aabaaa  bbaaa aa\n b  ba aabaaa  bbaaaaa|- 2 2
+| \nc  ba|- 4 4
+|é￿aࠀcb cß\nébaacࠀb caß|- 4 4
+|aab\na|- 2 2
+|bbaaababab\nbbaababa|- 2 2
+|babc\nbcc aab|- 8 8
+|a￿ࠀ🦀b香߿ß߿é\na￿🦀ࠀ香߿é|- 4 4
+|babba\nabbbaa|- 3 2
+|  a ba bbbbb\n   ab abbbbb|4 4 2
+|ac cac\nb|- 6 6
+|\naa|- 2 2
+|abbabbb\nbaababaabbb|- 4 4
+|a\na|0 0 0
+|  abaab\nbc ab  |- 6 6
+| 🦀\nb🦀|1 1 1
+|bbabbaaba\nbab|- 6 6
+|a b\na b|0 0 0
+|abbbccaa\nbbc cba|- 6 6
+|􏿿aßé\na􏿿ab|4 3 3
+|bababaaabaa\naaabbbbb|- 7 7
+|a b b\nabb b|1 1 1
+| bacbb \n acc|- 9 9
+|􏿿 ࠀbࠀa\n􏿿 aࠀbࠀab|- 2 2
+|\n|0 0 0
+|ab  b b\naab b b|2 2 2
+|\naaccbaabb|- 9 9
+|c𐀀香é􏿿߿bࠀ\nc𐀀􏿿߿b|- 3 3
+|ba\nabbba|- 3 3
+|babaaa ba\nbaaa ba|- 2 2
+|ac\nb|- 3 3
+|ࠀ￿🦀céaࠀ香\nࠀaa￿🦀caéࠀ香|- 4 3
+|abbb\naababbbbab|- 6 6
+|a  b a  baa\n a b   baa|- 3 2
+|abcb\nbbca  |- 5 5
+|􏿿b􏿿￿ ߿b￿bcࠀ\n􏿿aab􏿿￿ ߿ab￿bacࠀ|- 4 4
+|baabbb\nbb|- 4 4
+|\n|0 0 0
+|c abbcb\n aaacbc a|- 8 8
+|🦀\n🦀aa|- 2 2
+|abbaaaba\nabbbaab|- 2 2
+|a \na|- 1 1
+|abcc \ncba|- 8 8
+|é􏿿\naaéaa􏿿|- 4 4
+|abaaabbbba\naabbbbababbb|- 6 6
+|bbaa\nba|- 2 2
+|a bbbbc ba \n  aba|- 9 9
+|ca香é￿\ncaaaéb￿|- 3 3
+|aabbabbabbaa\naabb|- 8 8
+|    ab\n    ab|0 0 0
+|\n|0 0 0
+|ࠀb 𐀀𐀀￿aࠀ߿香￿🦀ß￿éß🦀ࠀaß香ébaß 🦀香￿🦀cbé􏿿ß ￿ c é🦀ࠀab ßßé香éé ééa  𐀀 ßaaa􏿿cßࠀa香𐀀🦀􏿿𐀀ß􏿿ßcbß￿𐀀c߿b𐀀􏿿ééࠀ🦀b🦀🦀ß􏿿 ß香香éß𐀀bcé￿c 𐀀é߿c香éc香 c߿߿ࠀé𐀀𐀀b𐀀c é𐀀ࠀ𐀀 香c􏿿c香􏿿ࠀßࠀ߿ࠀ香߿߿􏿿߿ࠀࠀ􏿿a\nࠀb 𐀀𐀀￿aࠀ߿香￿🦀ß￿éß🦀ࠀaß香ébaß 🦀香￿🦀cé􏿿ß ￿ ca é🦀ࠀab ßßb香éé ééa  𐀀 ßaaa􏿿cßࠀa香𐀀🦀􏿿𐀀ß􏿿ßcbß￿𐀀c߿b𐀀􏿿ééࠀ🦀b🦀🦀ß􏿿 ß香香éß𐀀bcé￿c 𐀀é߿c香éc香 c߿߿ࠀé𐀀𐀀b𐀀c é𐀀ࠀ𐀀 香c􏿿c香􏿿ࠀßࠀ߿ࠀ香߿߿􏿿߿ࠀࠀ􏿿a|12 5 4

@@ -135,16 +135,16 @@ No compiler support is involved: gotgan reads the declaration at each path, foll
 - `P`'s `deps.packages` must be exactly the packages, other than `P`, whose functions or types the definitions of `P`'s units read as callees or types. A package that `P` reaches only through another one is not declared by `P`; a package whose units `P` uses directly must be declared even when it is also reached through another (`tests/fixtures/deps/ta_skip`); a declared package that `P`'s units do not use is an error (`tests/fixtures/deps/unused`). Specifications and declarations that come with a callee's contract do not count.
 - `P`'s `deps.std` must be exactly the standard library units that `P`'s units reach: the ones they use directly, and those that these reach in turn inside the standard library (`json` reaches `num` and `utf8`). The standard library units reached only through another package are not declared by `P`; that package declares them.
 
-Each mismatch is a failure of `gotgan verify` (exit code 1), named on standard error. A call to a package outside the closure is an unknown name for the compiler, so `check`, `verify`, `test` and `build` fail with its diagnostic (E0304) and gotgan's hint.
+Each mismatch is a failure of `gotgan verify` (exit code 1), named on standard error. A call to a package outside the closure is an unknown name for the compiler, so `check`, `verify`, `test` and `build` fail with its diagnostic (E0304) and gotgan's hint, which names the nearest unit when one is near (`the nearest unit is ..`).
 
 **Limits.** Paths only: no registry, no fetching, no versions or version selection (the `version` of a dependency is not read). The unit namespace is flat. A package with `bin` has one executable and cannot be depended on. Directories are compared lexically.
 
 ## Building and checking gotgan
 
-gotgan is a package (`package.json` here, units in `src/`, the executable `gotgan` with the entry unit `main`). To build it the first time:
+gotgan is a package (`package.json` here, units in `src/`, the executable `gotgan` with the entry unit `main`). It depends on one official package, `strsim`, of which `packages/strsim` is an unchanged copy (nothing fetches packages yet). To build it the first time:
 
 ```
-bmb build src/*.bmb -o gotgan
+bmb build src/*.bmb packages/*/src/*.bmb -o gotgan
 ```
 
 Building needs `clang` and `llc`, and proving needs `z3`. After that, `gotgan check`, `gotgan verify` and `gotgan build` work on it like on any package. `scripts/check.sh` builds gotgan with `$BMB build`, runs `check`, `verify --no-cache` and `build` on a copy of it (the executable `gotgan build` makes must be the same bytes), `check`, `verify` and `test` on `tests/fixtures/hex`, the dependency fixtures of `tests/fixtures/deps`, every failing fixture with its expected exit code, `gotgan new` followed by `check`, `verify` and `test` of the new package, the comparison of `scripts/cache_same.sh` on gotgan and the fixtures, and `gotgan fmt` on copies of the dependency fixtures without their indentation:

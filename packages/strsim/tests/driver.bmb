@@ -1,0 +1,44 @@
+#[summary("Reads two texts, one a line, and prints their Hamming distance (`-` if one is longer), Levenshtein distance and optimal string alignment distance")]
+mod driver {
+    #[summary("The bytes from `i` to `j` of `x` as a text")]
+    #[effects(alloc)]
+    fn cut(x: &[u8], i: usize, j: usize) -> String {
+        let mut v: Vec<u8> = Vec::new();
+        for k in 0..x.len() {
+            if i <= k && k < j {
+                v.push(x[k]);
+            }
+        }
+        match String::from_utf8(v) {
+            Ok(s) => s,
+            Err(e) => String::new(),
+        }
+    }
+
+    #[effects(alloc, io, nondet)]
+    fn main() -> () {
+        let mut x: Vec<u8> = Vec::new();
+        match std::io::read_to_end(&mut x) {
+            Ok(n) => {},
+            Err(e) => { std::process::exit(2); },
+        }
+        let mut end: usize = 0;
+        for k in 0..x.len() {
+            if x[x.len() - 1 - k] == 10 {
+                end = x.len() - 1 - k;
+            }
+        }
+        let a: String = cut(x.as_slice(), 0, end);
+        let b: String = cut(x.as_slice(), end.saturating_add(1), x.len());
+        let mut out: String = String::new();
+        match strsim::hamming(a.as_str(), b.as_str()) {
+            None => out.push_str("-"),
+            Some(n) => std::num::push_u64(&mut out, n as u64),
+        }
+        out.push_str(" ");
+        std::num::push_u64(&mut out, strsim::levenshtein(a.as_str(), b.as_str()) as u64);
+        out.push_str(" ");
+        std::num::push_u64(&mut out, strsim::osa_distance(a.as_str(), b.as_str()) as u64);
+        print_str(out.as_str());
+    }
+}

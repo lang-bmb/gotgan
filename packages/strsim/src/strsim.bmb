@@ -1,0 +1,355 @@
+#[summary("How different two texts are: Hamming, Levenshtein and optimal string alignment distances, each proved to be the distance its recurrence defines")]
+mod strsim {
+    #[summary("The first `to` places of `row` hold the alignment distances from the first `i` of `a` to each start of `b`")]
+    spec fn aligned<T: Eq>(row: &[usize], a: &[T], b: &[T], i: usize, to: usize) -> bool {
+        forall|k: usize| k < to ==> #[trigger] row[k] == osa::<T>(a, b, i, k)
+    }
+
+    #[summary("An alignment distance is at most what deleting and inserting everything takes")]
+    #[uses(crossed, least)]
+    proof fn aligned_within<T: Eq>(a: &[T], b: &[T], i: usize, j: usize)
+        requires i <= a.len(), j <= b.len(),
+        ensures 0 <= osa::<T>(a, b, i, j), osa::<T>(a, b, i, j) <= i + j,
+        decreases i + j,
+    {
+        if i > 0 && j > 0 {
+            aligned_within::<T>(a, b, i, j - 1);
+            aligned_within::<T>(a, b, i - 1, j);
+            aligned_within::<T>(a, b, i - 1, j - 1);
+            if i > 1 && j > 1 {
+                aligned_within::<T>(a, b, i - 2, j - 2);
+            }
+        }
+    }
+
+    #[summary("The distance is the same both ways")]
+    #[uses(least)]
+    proof fn both_ways<T: Eq>(a: &[T], b: &[T], i: usize, j: usize)
+        requires i <= a.len(), j <= b.len(),
+        ensures lev::<T>(a, b, i, j) == lev::<T>(b, a, j, i),
+        decreases i + j,
+    {
+        if i > 0 && j > 0 {
+            within::<T>(a, b, i, j - 1);
+            within::<T>(a, b, i - 1, j);
+            within::<T>(a, b, i - 1, j - 1);
+            both_ways::<T>(a, b, i, j - 1);
+            both_ways::<T>(a, b, i - 1, j);
+            both_ways::<T>(a, b, i - 1, j - 1);
+        }
+    }
+
+    #[summary("The characters of `s`, up to where none begins: its end")]
+    #[effects(alloc)]
+    #[uses(is_at)]
+    fn chars_of(s: &str) -> (r: Vec<char>)
+        ensures spelled(r.as_slice(), s), std::utf8::seq_len(s.as_bytes(), place(s, r.len())) == 0,
+    {
+        let mut cs: Vec<char> = Vec::with_capacity(room(s.len()));
+        let mut i: usize = 0;
+        loop
+            invariant i == place(s, cs.len()), spelled(cs.as_slice(), s),
+            decreases s.len() - i,
+        {
+            match std::str::decode_utf8(s, i) {
+                None => { return cs; },
+                Some(d) => { cs.push(d.ch); i = d.next; },
+            }
+        }
+    }
+
+    spec fn counted<T: Eq>(r: Option<usize>, a: &[T], b: &[T]) -> bool {
+        match r {
+            None => a.len() != b.len(),
+            Some(n) => a.len() == b.len() && n == differing::<T>(a, b, a.len()),
+        }
+    }
+
+    #[summary("The two elements before `i` in `a` are the two before `j` in `b`, exchanged")]
+    spec fn crossed<T: Eq>(a: &[T], b: &[T], i: usize, j: usize) -> bool {
+        i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]
+    }
+
+    #[summary("At how many of the first `n` places `a` and `b` differ")]
+    spec fn differing<T: Eq>(a: &[T], b: &[T], n: usize) -> usize
+        decreases n,
+    {
+        if n == 0 {
+            0
+        } else {
+            differing::<T>(a, b, n - 1) + (if a[n - 1] == b[n - 1] { 0 } else { 1 })
+        }
+    }
+
+    #[summary("`0, 1, .., n`: the distances from nothing to each start of `b`")]
+    #[effects(alloc)]
+    #[uses(osa)]
+    fn first_row<T: Eq>(a: &[T], b: &[T]) -> (r: Vec<usize>)
+        ensures r.len() == b.len() + 1, aligned::<T>(r.as_slice(), a, b, 0, r.len()),
+    {
+        let mut row: Vec<usize> = Vec::with_capacity(room(b.len()));
+        row.push(0);
+        for k in 0..b.len()
+            invariant row.len() == k + 1, aligned::<T>(row.as_slice(), a, b, 0, k + 1),
+        {
+            row.push(k + 1);
+        }
+        row
+    }
+
+    #[summary("The Hamming distance of two texts, character by character, or none if one has more characters")]
+    #[effects(alloc)]
+    fn hamming(a: &str, b: &str) -> (r: Option<usize>)
+        ensures counted::<char>(r, chars_of(a).as_slice(), chars_of(b).as_slice()),
+    {
+        hamming_of::<char>(chars_of(a).as_slice(), chars_of(b).as_slice())
+    }
+
+    #[summary("The number of places where `a` and `b` differ, or none if their lengths do")]
+    #[effects(pure)]
+    fn hamming_of<T: Eq>(a: &[T], b: &[T]) -> (r: Option<usize>)
+        ensures counted::<T>(r, a, b),
+    {
+        if a.len() != b.len() {
+            return None;
+        }
+        let mut n: usize = 0;
+        for i in 0..a.len()
+            invariant i <= a.len(), n <= i, n == differing::<T>(a, b, i),
+        {
+            if a[i] != b[i] {
+                n = n + 1;
+            }
+        }
+        Some(n)
+    }
+
+    #[summary("`row` holds the distances from the first `i` of `a` to each longer start of `b`, from place `from` up to `to`")]
+    spec fn holds<T: Eq>(row: &[usize], a: &[T], b: &[T], i: usize, from: usize, to: usize) -> bool {
+        forall|k: usize| from <= k && k < to ==> #[trigger] row[k] == lev::<T>(a, b, i, k + 1)
+    }
+
+    #[summary("`c` is the character that begins at byte `i` of `s`")]
+    spec fn is_at(c: char, s: &str, i: usize) -> bool {
+        std::str::decoded(Some(std::str::Decoded { ch: c, next: i + std::utf8::seq_len(s.as_bytes(), i) }), s, i)
+    }
+
+    #[summary("The least of three numbers")]
+    spec fn least(a: usize, b: usize, c: usize) -> usize {
+        if a <= b && a <= c {
+            a
+        } else if b <= c {
+            b
+        } else {
+            c
+        }
+    }
+
+    #[summary("The least number of insertions, deletions and replacements that turn the first `i` of `a` into the first `j` of `b`")]
+    spec fn lev<T: Eq>(a: &[T], b: &[T], i: usize, j: usize) -> usize
+        decreases i + j,
+    {
+        if i == 0 {
+            j
+        } else if j == 0 {
+            i
+        } else {
+            least(lev::<T>(a, b, i, j - 1) + 1, lev::<T>(a, b, i - 1, j) + 1, lev::<T>(a, b, i - 1, j - 1) + (if a[i - 1] == b[j - 1] { 0 } else { 1 }))
+        }
+    }
+
+    #[summary("The Levenshtein distance of two texts, character by character")]
+    #[effects(alloc)]
+    fn levenshtein(a: &str, b: &str) -> (r: usize)
+        ensures r == lev::<char>(chars_of(a).as_slice(), chars_of(b).as_slice(), chars_of(a).len(), chars_of(b).len()),
+    {
+        levenshtein_of::<char>(chars_of(a).as_slice(), chars_of(b).as_slice())
+    }
+
+    #[summary("The Levenshtein distance: the least number of insertions, deletions and replacements that turn `a` into `b`")]
+    #[effects(alloc)]
+    fn levenshtein_of<T: Eq>(a: &[T], b: &[T]) -> (r: usize)
+        ensures r == lev::<T>(a, b, a.len(), b.len()),
+    {
+        let mut row: Vec<usize> = Vec::with_capacity(room(b.len()));
+        for k in 0..b.len()
+            invariant row.len() == k, holds::<T>(row.as_slice(), a, b, 0, 0, k),
+        {
+            row.push(k + 1);
+        }
+        let mut d: usize = b.len();
+        for i in 0..a.len()
+            invariant row.len() == b.len(), d == lev::<T>(a, b, i, b.len()), holds::<T>(row.as_slice(), a, b, i, 0, b.len()),
+        {
+            d = i + 1;
+            let mut diag: usize = i;
+            for j in 0..b.len()
+                invariant row.len() == b.len(), i < a.len(), d == lev::<T>(a, b, i + 1, j), diag == lev::<T>(a, b, i, j), holds::<T>(row.as_slice(), a, b, i + 1, 0, j), holds::<T>(row.as_slice(), a, b, i, j, b.len()),
+            {
+                proof {
+                    within::<T>(a, b, i, j);
+                    within::<T>(a, b, i, j + 1);
+                    within::<T>(a, b, i + 1, j);
+                }
+                let kept: usize = diag + (if a[i] == b[j] { 0 } else { 1 });
+                diag = row[j];
+                d = min(d + 1, diag + 1, kept);
+                row[j] = d;
+            }
+        }
+        d
+    }
+
+    #[effects(pure)]
+    fn min(a: usize, b: usize, c: usize) -> (r: usize)
+        ensures r == least(a, b, c),
+    {
+        let d: usize = if a < b {
+            a
+        } else {
+            b
+        };
+        if d < c {
+            d
+        } else {
+            c
+        }
+    }
+
+    #[summary("As `lev`, where exchanging two neighbours that are not touched again also counts as one step")]
+    spec fn osa<T: Eq>(a: &[T], b: &[T], i: usize, j: usize) -> usize
+        decreases i + j,
+    {
+        if i == 0 {
+            j
+        } else if j == 0 {
+            i
+        } else if crossed::<T>(a, b, i, j) {
+            least(least(osa::<T>(a, b, i, j - 1) + 1, osa::<T>(a, b, i - 1, j) + 1, osa::<T>(a, b, i - 1, j - 1) + (if a[i - 1] == b[j - 1] { 0 } else { 1 })), osa::<T>(a, b, i - 2, j - 2) + 1, osa::<T>(a, b, i - 2, j - 2) + 1)
+        } else {
+            least(osa::<T>(a, b, i, j - 1) + 1, osa::<T>(a, b, i - 1, j) + 1, osa::<T>(a, b, i - 1, j - 1) + (if a[i - 1] == b[j - 1] { 0 } else { 1 }))
+        }
+    }
+
+    #[summary("The optimal string alignment distance of two texts, character by character")]
+    #[effects(alloc)]
+    fn osa_distance(a: &str, b: &str) -> (r: usize)
+        ensures r == osa::<char>(chars_of(a).as_slice(), chars_of(b).as_slice(), chars_of(a).len(), chars_of(b).len()),
+    {
+        osa_of::<char>(chars_of(a).as_slice(), chars_of(b).as_slice())
+    }
+
+    #[summary("The optimal string alignment distance: as Levenshtein's, with exchanging two neighbours as one more step; no part is edited twice")]
+    #[effects(alloc)]
+    #[uses(crossed)]
+    fn osa_of<T: Eq>(a: &[T], b: &[T]) -> (r: usize)
+        ensures r == osa::<T>(a, b, a.len(), b.len()),
+    {
+        let w: usize = b.len();
+        let mut two: Vec<usize> = first_row::<T>(a, b);
+        let mut one: Vec<usize> = first_row::<T>(a, b);
+        let mut row: Vec<usize> = first_row::<T>(a, b);
+        for i in 0..a.len()
+            invariant w == b.len(), two.len() == w + 1, one.len() == w + 1, row.len() == w + 1, aligned::<T>(one.as_slice(), a, b, i, w + 1), i > 0 ==> aligned::<T>(two.as_slice(), a, b, i - 1, w + 1),
+        {
+            row[0] = i + 1;
+            for j in 0..w
+                invariant w == b.len(), i < a.len(), two.len() == w + 1, one.len() == w + 1, row.len() == w + 1, aligned::<T>(one.as_slice(), a, b, i, w + 1), i > 0 ==> aligned::<T>(two.as_slice(), a, b, i - 1, w + 1), aligned::<T>(row.as_slice(), a, b, i + 1, j + 1),
+            {
+                proof {
+                    aligned_within::<T>(a, b, i, j);
+                    aligned_within::<T>(a, b, i, j + 1);
+                    aligned_within::<T>(a, b, i + 1, j);
+                }
+                let kept: usize = one[j] + (if a[i] == b[j] { 0 } else { 1 });
+                let mut d: usize = min(row[j] + 1, one[j + 1] + 1, kept);
+                if i > 0 && j > 0 && a[i] == b[j - 1] && a[i - 1] == b[j] {
+                    proof {
+                        aligned_within::<T>(a, b, i - 1, j - 1);
+                    }
+                    d = min(d, two[j - 1] + 1, two[j - 1] + 1);
+                }
+                row[j + 1] = d;
+            }
+            std::mem::swap(&mut two, &mut one);
+            std::mem::swap(&mut one, &mut row);
+        }
+        one[w]
+    }
+
+    #[summary("Where the character `k` of `s` begins, in bytes")]
+    spec fn place(s: &str, k: usize) -> usize
+        decreases k,
+    {
+        if k == 0 {
+            0
+        } else {
+            place(s, k - 1) + std::utf8::seq_len(s.as_bytes(), place(s, k - 1))
+        }
+    }
+
+    #[summary("How many elements to make room for at first when `n` are to come and perhaps one more; past this a vector grows as it fills")]
+    #[effects(pure)]
+    fn room(n: usize) -> (r: usize)
+        ensures r <= 65537,
+    {
+        if n < 65536 {
+            n + 1
+        } else {
+            65537
+        }
+    }
+
+    #[summary("The first `n` of `a` and of `b` are equal")]
+    spec fn same<T: Eq>(a: &[T], b: &[T], n: usize) -> bool {
+        forall|k: usize| k < n ==> #[trigger] a[k] == b[k]
+    }
+
+    #[summary("Equal starts have distance 0")]
+    #[uses(least)]
+    proof fn same_is_zero<T: Eq>(a: &[T], b: &[T], i: usize)
+        requires i <= a.len(), i <= b.len(), same::<T>(a, b, i),
+        ensures lev::<T>(a, b, i, i) == 0,
+        decreases i,
+    {
+        if i > 0 {
+            within::<T>(a, b, i, i - 1);
+            within::<T>(a, b, i - 1, i);
+            same_is_zero::<T>(a, b, i - 1);
+        }
+    }
+
+    #[summary("`cs` are the first characters of `s`, in order")]
+    spec fn spelled(cs: &[char], s: &str) -> bool {
+        forall|k: usize| k < cs.len() ==> is_at(#[trigger] cs[k], s, place(s, k))
+    }
+
+    #[summary("A distance is at most what deleting and inserting everything takes")]
+    #[uses(least)]
+    proof fn within<T: Eq>(a: &[T], b: &[T], i: usize, j: usize)
+        requires i <= a.len(), j <= b.len(),
+        ensures 0 <= lev::<T>(a, b, i, j), lev::<T>(a, b, i, j) <= i + j,
+        decreases i + j,
+    {
+        if i > 0 && j > 0 {
+            within::<T>(a, b, i, j - 1);
+            within::<T>(a, b, i - 1, j);
+            within::<T>(a, b, i - 1, j - 1);
+        }
+    }
+
+    #[summary("Only equal starts have distance 0")]
+    #[uses(least)]
+    proof fn zero_is_same<T: Eq>(a: &[T], b: &[T], i: usize, j: usize)
+        requires i <= a.len(), j <= b.len(), lev::<T>(a, b, i, j) == 0,
+        ensures i == j, same::<T>(a, b, i),
+        decreases i + j,
+    {
+        if i > 0 && j > 0 {
+            within::<T>(a, b, i, j - 1);
+            within::<T>(a, b, i - 1, j);
+            within::<T>(a, b, i - 1, j - 1);
+            zero_is_same::<T>(a, b, i - 1, j - 1);
+        }
+    }
+}

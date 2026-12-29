@@ -1,0 +1,18 @@
+{
+  "name": "strsim",
+  "version": "0.1.0",
+  "summary": "Hamming, Levenshtein and optimal string alignment distances, each proved to be what its recurrence defines",
+  "licence": "MIT",
+  "units": ["strsim"],
+  "deps": { "std": ["bytes", "str", "utf8"], "packages": {} },
+  "origin": {
+    "crate": "strsim",
+    "version": "0.11.1",
+    "repository": "https://github.com/rapidfuzz/strsim-rs",
+    "commit": "76c5a900e6e12cfc605eee5ab6e36300384c8682",
+    "licence": "MIT"
+  },
+  "tests": [
+    { "units": ["driver"], "cases": ["reference.txt"], "format": "args|stdin|stdout" }
+  ]
+}

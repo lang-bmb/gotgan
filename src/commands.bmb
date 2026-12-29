@@ -258,7 +258,7 @@ mod commands {
             if rs[k].code.len() > 0 {
                 match std::str::find(rs[k].line.as_str(), "unknown") {
                     None => {},
-                    Some(at) => { match quoted_unit(rs[k].line.as_str()) { None => {}, Some(u) => { if u != "std" { match owner(nodes, u.as_str()) { None => { eprint_str("gotgan: `"); eprint_str(u.as_str()); eprint_str("` is not a unit of this package or of a package in its deps.packages (a call to another package needs that package in deps.packages)\n"); return; }, Some(v) => {}, } } }, } },
+                    Some(at) => { match quoted_unit(rs[k].line.as_str()) { None => {}, Some(u) => { if u != "std" { match owner(nodes, u.as_str()) { None => { eprint_str("gotgan: `"); eprint_str(u.as_str()); eprint_str("` is not a unit of this package or of a package in its deps.packages (a call to another package needs that package in deps.packages)"); let known: Vec<String> = unit_names(nodes); match nearest::meant(known.as_slice(), u.as_str()) { None => {}, Some(i) => { eprint_str("; the nearest unit is `"); eprint_str(known[i].as_str()); eprint_str("`"); }, } eprint_str("\n"); return; }, Some(v) => {}, } } }, } },
                 }
             }
         }
@@ -615,6 +615,22 @@ mod commands {
         v.push(String::from(a));
         v.push(String::from(b));
         v
+    }
+
+    #[summary("The names of every unit of the closure nodes")]
+    #[effects(alloc)]
+    fn unit_names(nodes: &[resolve::Node]) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for v in 0..nodes.len()
+            invariant v <= nodes.len(),
+        {
+            for k in 0..nodes[v].units.len()
+                invariant k <= nodes[v].units.len(), v < nodes.len(),
+            {
+                out.push(nodes[v].units[k].clone());
+            }
+        }
+        out
     }
 
     #[summary("The unit of the path q of a definition or type: the text before its first ::")]

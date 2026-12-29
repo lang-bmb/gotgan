@@ -1,0 +1,63 @@
+#[summary("The name that was most likely meant by one that is not known: the nearest by optimal string alignment distance (the package strsim)")]
+mod nearest {
+    #[summary("How far name `k` is from `u`: the optimal string alignment distance, character by character")]
+    spec fn far(names: &[String], k: usize, u: &str) -> usize {
+        strsim::osa::<char>(strsim::chars_of(names[k].as_str()).as_slice(), strsim::chars_of(u).as_slice(), strsim::chars_of(names[k].as_str()).len(), strsim::chars_of(u).len())
+    }
+
+    spec fn found(best: Option<usize>, names: &[String], n: usize, u: &str, d: usize, most: usize) -> bool {
+        match best {
+            None => d == most + 1,
+            Some(k) => k < n && d == far(names, k, u) && d <= most,
+        }
+    }
+
+    #[summary("The one of `names` that `u` most likely stands for: the nearest, when a third of the letters of `u` or fewer are wrong (one may always be)")]
+    #[effects(alloc)]
+    fn meant(names: &[String], u: &str) -> (r: Option<usize>)
+        ensures match r { None => true, Some(k) => k < names.len(), },
+    {
+        let most: usize = if u.len() < 6 {
+            1
+        } else if u.len() < 192 {
+            u.len() / 3
+        } else {
+            64
+        };
+        nearest(names, u, most)
+    }
+
+    #[summary("The first of `names` nearest to `u`, none when all are more than `most` steps away")]
+    #[effects(alloc)]
+    #[uses(far)]
+    fn nearest(names: &[String], u: &str, most: usize) -> (r: Option<usize>)
+        requires most < 1000,
+        ensures nearest_of(r, names, u, most),
+    {
+        let mut best: Option<usize> = None;
+        let mut d: usize = most + 1;
+        for k in 0..names.len()
+            invariant k <= names.len(), d <= most + 1, none_nearer(names, k, u, d), found(best, names, k, u, d, most),
+        {
+            let e: usize = strsim::osa_distance(names[k].as_str(), u);
+            if e < d {
+                d = e;
+                best = Some(k);
+            }
+        }
+        best
+    }
+
+    #[summary("`r` is a name nearest to `u` and at most `most` away, or none when every name is farther")]
+    spec fn nearest_of(r: Option<usize>, names: &[String], u: &str, most: usize) -> bool {
+        match r {
+            None => none_nearer(names, names.len(), u, most + 1),
+            Some(k) => k < names.len() && far(names, k, u) <= most && none_nearer(names, names.len(), u, far(names, k, u)),
+        }
+    }
+
+    #[summary("No name of the first `n` is nearer to `u` than `d`")]
+    spec fn none_nearer(names: &[String], n: usize, u: &str, d: usize) -> bool {
+        forall|j: usize| j < n ==> #[trigger] far(names, j, u) >= d
+    }
+}

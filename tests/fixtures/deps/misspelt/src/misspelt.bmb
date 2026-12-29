@@ -1,0 +1,11 @@
+#[summary("Calls the package twice as twcie")]
+mod misspelt {
+    #[summary("Twice x")]
+    #[effects(pure)]
+    fn two(x: u64) -> (r: u64)
+        requires x <= 1000,
+        ensures r == 2 * x,
+    {
+        twcie::double(x)
+    }
+}
