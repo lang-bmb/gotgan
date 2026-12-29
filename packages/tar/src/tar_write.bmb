@@ -36,7 +36,7 @@ mod tar_write {
     #[effects(alloc)]
     #[uses(laid_to, place)]
     fn archive(v: &[Item]) -> (r: Option<Vec<u8>>)
-        ensures match r { None => !all_fit(v, v.len()), Some(s) => reads_from(s.as_slice(), 0, v, 0), },
+        ensures match r { None => !all_fit(v, v.len()), Some(s) => reads_from(s.as_slice(), 0, v, 0) && formed(s.as_slice(), v), },
     {
         let mut out: Vec<u8> = Vec::new();
         for k in 0..v.len()
@@ -127,10 +127,10 @@ mod tar_write {
     }
 
     #[effects(alloc)]
-    #[uses(each_laid, kept, place, tar::zeros, up_to)]
+    #[uses(blank, each_laid, formed, kept, place, tar::zeros, up_to)]
     fn finish(out: &mut Vec<u8>, v: &[Item]) -> ()
         requires laid_to(out.as_slice(), v, v.len()), place(v, v.len()) == out.len(),
-        ensures reads_from(out.as_slice(), 0, v, 0),
+        ensures reads_from(out.as_slice(), 0, v, 0), formed(out.as_slice(), v),
     {
         let n: usize = out.len();
         out.resize(n + 1024, 0);
@@ -171,6 +171,11 @@ mod tar_write {
     #[summary("The bytes d stand at i")]
     spec fn follows(s: &[u8], i: usize, d: &[u8]) -> bool {
         forall|j: usize| i <= j && j < i + d.len() ==> #[trigger] s[j] == d[j - i]
+    }
+
+    #[summary("s is the items of v one behind the other and two blocks of 0, so that every byte of it is determined by v")]
+    spec fn formed(s: &[u8], v: &[Item]) -> bool {
+        laid_to(s, v, v.len()) && s.len() == place(v, v.len()) + 1024 && blank(s, place(v, v.len()), s.len())
     }
 
     #[summary("A header that is filled and summed is read as what it was filled with")]
@@ -242,9 +247,9 @@ mod tar_write {
         ensures kept(s, t, k),
     {}
 
-    #[summary("The item m stands at a: its header, its data")]
+    #[summary("The item m stands at a: its header, its data and the zeros behind it")]
     spec fn laid(s: &[u8], a: usize, m: &Item) -> bool {
-        fit(m) && a + 512 + padded(weight(m)) <= s.len() && filled(s, a, m.name.as_slice(), m.dir, weight(m)) && summed(s, a) && held(s, a + 512, m)
+        fit(m) && a + 512 + padded(weight(m)) <= s.len() && filled(s, a, m.name.as_slice(), m.dir, weight(m)) && summed(s, a) && held(s, a + 512, m) && blank(s, a + 512 + weight(m), a + 512 + padded(weight(m)))
     }
 
     #[summary("The first k items of v stand in s, one behind the other")]
@@ -294,10 +299,10 @@ mod tar_write {
 
     #[summary("Appends zeros, as many as n bytes need up to a multiple of 512")]
     #[effects(alloc)]
-    #[uses(kept, padded)]
+    #[uses(blank, kept, padded)]
     fn pad(out: &mut Vec<u8>, n: usize) -> ()
         requires n <= MOST,
-        ensures kept(old(out).as_slice(), out.as_slice(), old(out).len()), n + (out.len() - old(out).len()) == padded(n),
+        ensures kept(old(out).as_slice(), out.as_slice(), old(out).len()), n + (out.len() - old(out).len()) == padded(n), blank(out.as_slice(), old(out).len(), out.len()),
     {
         let a: usize = out.len();
         out.resize(a + ((n + 511) / 512 * 512 - n), 0);
@@ -335,7 +340,7 @@ mod tar_write {
     #[uses(follows, kept)]
     fn put_bytes(out: &mut Vec<u8>, d: &[u8]) -> ()
         requires d.len() <= MOST,
-        ensures kept(old(out).as_slice(), out.as_slice(), old(out).len()), out.len() == old(out).len() + padded(d.len()), follows(out.as_slice(), old(out).len(), d),
+        ensures kept(old(out).as_slice(), out.as_slice(), old(out).len()), out.len() == old(out).len() + padded(d.len()), follows(out.as_slice(), old(out).len(), d), blank(out.as_slice(), old(out).len() + d.len(), out.len()),
     {
         out.extend_from_slice(d);
         pad(out, d.len());
@@ -345,7 +350,7 @@ mod tar_write {
     #[uses(follows, held, kept, weight)]
     fn put_data(out: &mut Vec<u8>, v: &[Item], k: usize, n: usize) -> ()
         requires k < v.len(), n == weight(&v[k]), n <= MOST, 512 <= out.len(), filled(out.as_slice(), out.len() - 512, v[k].name.as_slice(), v[k].dir, n), summed(out.as_slice(), out.len() - 512),
-        ensures kept(old(out).as_slice(), out.as_slice(), old(out).len()), out.len() == old(out).len() + padded(n), held(out.as_slice(), old(out).len(), &v[k]), filled(out.as_slice(), old(out).len() - 512, v[k].name.as_slice(), v[k].dir, n), summed(out.as_slice(), old(out).len() - 512),
+        ensures kept(old(out).as_slice(), out.as_slice(), old(out).len()), out.len() == old(out).len() + padded(n), held(out.as_slice(), old(out).len(), &v[k]), blank(out.as_slice(), old(out).len() + n, out.len()), filled(out.as_slice(), old(out).len() - 512, v[k].name.as_slice(), v[k].dir, n), summed(out.as_slice(), old(out).len() - 512),
     {
         let a: usize = out.len();
         if v[k].dir {
@@ -527,6 +532,7 @@ mod tar_write {
     {
         kept_less(s, t, a + 512, a + 512 + padded(weight(&v[k])));
         header_still(s, t, a, v, k, weight(&v[k]));
+        blank_still(s, t, a + 512 + weight(&v[k]), a + 512 + padded(weight(&v[k])), a + 512 + padded(weight(&v[k])));
     }
 
     #[uses(laid_to, place)]

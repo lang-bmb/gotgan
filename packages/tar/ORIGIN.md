@@ -34,8 +34,9 @@
 `archive(items)` gives the archive of files and directories in the ustar form, as the origin's `Builder` does with `Header::new_ustar`: mode 644 or 755, and 0 for the owner and the time, so that the same items always give the same bytes.
 
 - **What is written is read back.** The contract is `reads_from`: the specification of the reading side, `walk`, gives the items in their order, with their names, kinds and data, and then the end. It holds for every list of items whose names have 1 to 100 bytes and no 0, and whose files are under 8 GiB; for any other list, and only then, the result is `None`.
+- **Every byte is determined.** `formed` says the rest: the zeros behind the data of each item, and the two blocks of 0 at the end. Reading does not look at these bytes, so `reads_from` alone would leave them open.
 - `tests/write.txt` holds 182 lists and the archive the origin writes of each (`tests/reference/src/bin/write.rs`). The bytes are the same.
-- Proof cost: 43 definitions, 458 obligations, total rlimit 6,466,283, the largest single query 502,458.
+- Proof cost: 43 definitions, 466 obligations, total rlimit 6,822,230, the largest single query 401,841.
 
 ## What was changed, and why
 
