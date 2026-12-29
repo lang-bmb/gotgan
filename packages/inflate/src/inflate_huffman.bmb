@@ -506,26 +506,6 @@ mod inflate_huffman {
         }
     }
 
-    #[uses(cnt)]
-    proof fn off_nil(l: i64)
-        ensures off(&Seq::Nil, l) == 0,
-        decreases l,
-    {
-        if l > 1 {
-            off_nil(l - 1);
-        }
-    }
-
-    #[uses(cnt)]
-    proof fn off_one(b: i64, t: &Seq, l: i64)
-        ensures off(&Seq::Cons(b, Box::new(*t)), l) == off(t, l) + (if b >= 1 && b < l { 1 } else { 0 }),
-        decreases l,
-    {
-        if l > 1 {
-            off_one(b, t, l - 1);
-        }
-    }
-
     proof fn off_pos(c: &Seq, l: i64)
         ensures off(c, l) >= 0,
         decreases l,
@@ -536,15 +516,26 @@ mod inflate_huffman {
         }
     }
 
+    #[uses(cnt, off, stepped)]
+    proof fn off_step(c: &Seq, l: i64)
+        ensures stepped(c, l),
+        decreases l,
+    {
+        if l > 1 {
+            off_step(c, l - 1);
+        }
+    }
+
     #[summary("One more symbol moves the lanes of the longer codes by one")]
     #[uses(cnt)]
     proof fn off_sum(c: &Seq, l: i64)
         ensures off(c, l) <= size(c),
         decreases *c,
     {
+        off_step(c, l);
         match *c {
-            Seq::Nil => { off_nil(l); },
-            Seq::Cons(b, t) => { off_sum(&*t, l); off_one(b, &*t, l); },
+            Seq::Nil => {},
+            Seq::Cons(b, t) => { off_sum(&*t, l); },
         }
     }
 
@@ -915,6 +906,14 @@ mod inflate_huffman {
     #[summary("a has its first i symbols in their lanes and next holds the place for the next one of each length")]
     spec fn sorting(a: &[u16], next: &[u32], c: &Seq, p: &Seq) -> bool {
         a.len() == 320 && next.len() == 16 && sorted(a, c, p, 15) && (forall|l: usize| l >= 1 && l < 16 ==> #[trigger] next[l] == off(c, l) + cnt(p, l))
+    }
+
+    #[summary("What the first symbol of a code adds to where the codes of l bits begin")]
+    spec fn stepped(c: &Seq, l: i64) -> bool {
+        match *c {
+            Seq::Nil => off(c, l) == 0,
+            Seq::Cons(b, t) => off(c, l) == off(&*t, l) + (if b >= 1 && b < l { 1 } else { 0 }),
+        }
     }
 
     #[summary("The symbol of the code of l bits at the head of the w bits x")]

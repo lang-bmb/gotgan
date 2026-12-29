@@ -1,6 +1,6 @@
 {
   "name": "inflate",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "summary": "Decoding of deflate (RFC 1951) and zlib (RFC 1950) data, proved to give exactly the output the formats define and an error exactly when there is none",
   "licence": "MIT",
   "units": ["inflate_bits", "inflate_huffman", "inflate"],
