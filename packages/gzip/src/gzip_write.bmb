@@ -1,0 +1,289 @@
+#[summary("Writing gzip data in memory without compressing it, proved to be read back by the units gzip and inflate as what was put in")]
+mod gzip_write {
+    #[summary("The most bytes one stored block holds")]
+    const FULL: usize = 65535;
+
+    #[summary("Blocks that stand are read from the block b on as the rest of the data")]
+    #[uses(bit_of, chunk, count, inflate::extra, inflate::total, part, stands)]
+    proof fn all_read(s: &[u8], d: &[u8], b: usize, max: usize)
+        requires d.len() <= max, inflate_bits::small(s), done(s, d, count(d.len())), b < count(d.len()),
+        ensures inflate::blocks(s, 8 * (10 + 65540 * b), &inflate_huffman::seq(d, 65535 * b), max) == inflate::Got::Done(bit_of(10 + 5 * count(d.len()) + d.len()), inflate_huffman::seq(d, d.len())),
+        decreases count(d.len()) - b,
+    {
+        one_of(s, d, count(d.len()), b);
+        kind_is(s, 10 + 65540 * b);
+        stored_is(s, 10 + 65540 * b, d, 65535 * b, max);
+        if b + 1 < count(d.len()) {
+            all_read(s, d, b + 1, max);
+        }
+    }
+
+    #[summary("The first bit of byte i")]
+    spec fn bit_of(i: i64) -> i64 {
+        8 * i
+    }
+
+    #[summary("A stored block (RFC 1951 3.2.4) stands at i, with the bytes of d from k on; it is the last one when it holds the last of them")]
+    spec fn chunk(s: &[u8], i: usize, d: &[u8], k: usize) -> bool {
+        k <= d.len() && i + 5 + part(d.len(), k) <= s.len() && s[i] == (if d.len() - k <= FULL { 1 } else { 0 }) && s[i + 1] + 256 * s[i + 2] == part(d.len(), k) && s[i + 3] + 256 * s[i + 4] == 65535 - part(d.len(), k) && run(s, i + 5, part(d.len(), k), d, k)
+    }
+
+    #[uses(chunk, kept, part, run)]
+    proof fn chunk_still(s: &[u8], t: &[u8], i: usize, d: &[u8], k: usize)
+        requires chunk(s, i, d, k), kept(s, t, s.len()),
+        ensures chunk(t, i, d, k),
+    {}
+
+    #[summary("How many blocks n bytes take: one at least")]
+    spec fn count(n: usize) -> usize {
+        if n == 0 {
+            1
+        } else {
+            (n - 1) / 65535 + 1
+        }
+    }
+
+    #[summary("The blocks before b stand at their places")]
+    spec fn done(s: &[u8], d: &[u8], b: usize) -> bool
+        decreases b,
+    {
+        b == 0 || done(s, d, b - 1) && stands(s, d, b - 1)
+    }
+
+    #[uses(chunk, done, stands)]
+    proof fn done_still(s: &[u8], t: &[u8], d: &[u8], b: usize)
+        requires done(s, d, b), kept(s, t, s.len()),
+        ensures done(t, d, b),
+        decreases b,
+    {
+        if b > 0 {
+            done_still(s, t, d, b - 1);
+            chunk_still(s, t, 10 + 65540 * (b - 1), d, 65535 * (b - 1));
+        }
+    }
+
+    #[summary("How many bytes of n the first b blocks hold")]
+    spec fn filled(n: usize, b: usize) -> usize {
+        if 65535 * b <= n {
+            65535 * b
+        } else {
+            n
+        }
+    }
+
+    #[summary("The bytes of s and t before k are the same")]
+    spec fn kept(s: &[u8], t: &[u8], k: usize) -> bool {
+        k <= s.len() && k <= t.len() && (forall|j: usize| j < k ==> #[trigger] t[j] == s[j])
+    }
+
+    #[summary("The first three bits of a byte 0 or 1 are the byte")]
+    #[uses(inflate_bits::half)]
+    proof fn kind_is(s: &[u8], i: usize)
+        requires inflate_bits::small(s), i < s.len(), s[i] <= 1,
+        ensures inflate_bits::low(s, 8 * i, 3) == s[i],
+    {
+        inflate_bits::low_byte(s, i, 0);
+        inflate_bits::take_low(s, 8 * i, 8, 3);
+        assert(inflate_bits::tail(0, 3) == 0);
+        assert(inflate_bits::tail(1, 3) == 1);
+    }
+
+    #[summary("A block before m stands")]
+    #[uses(done)]
+    proof fn one_of(s: &[u8], d: &[u8], m: usize, b: usize)
+        requires done(s, d, m), b < m,
+        ensures stands(s, d, b),
+        decreases m,
+    {
+        if b < m - 1 {
+            one_of(s, d, m - 1, b);
+        }
+    }
+
+    #[summary("How many bytes of n the block that begins with byte k holds")]
+    spec fn part(n: usize, k: usize) -> usize {
+        if n - k <= FULL {
+            n - k
+        } else {
+            FULL
+        }
+    }
+
+    #[summary("The ten bytes of a header that says nothing: no time, no name, no system")]
+    spec fn plain(s: &[u8]) -> bool {
+        10 <= s.len() && s[0] == 31 && s[1] == 139 && s[2] == 8 && s[3] == 0 && s[4] == 0 && s[5] == 0 && s[6] == 0 && s[7] == 0 && s[8] == 0 && s[9] == 255
+    }
+
+    #[uses(gzip::after_extra, gzip::after_fields, gzip::after_text, gzip::flag, gzip::headed, plain)]
+    proof fn plain_is(s: &[u8])
+        requires plain(s),
+        ensures gzip::headed(s, 0, Ok(10)),
+    {
+        assert(0 >> 1 & 1 == 0 && 0 >> 2 & 1 == 0 && 0 >> 3 & 1 == 0 && 0 >> 4 & 1 == 0) by (bit_vector);
+    }
+
+    #[effects(alloc)]
+    #[uses(count, done, filled, kept, part, plain, stands)]
+    fn put_block(out: &mut Vec<u8>, d: &[u8], b: usize) -> ()
+        requires d.len() <= 288230376151711744, b < count(d.len()), plain(out.as_slice()), done(out.as_slice(), d, b), out.len() == 10 + 5 * b + filled(d.len(), b),
+        ensures plain(out.as_slice()), done(out.as_slice(), d, b + 1), out.len() == 10 + 5 * (b + 1) + filled(d.len(), b + 1),
+    {
+        put_chunk(out, d, FULL * b);
+        proof {
+            done_still(old(out).as_slice(), out.as_slice(), d, b);
+        }
+    }
+
+    #[summary("Appends the block that begins with byte k of d")]
+    #[effects(alloc)]
+    #[uses(chunk, kept, part, run)]
+    fn put_chunk(out: &mut Vec<u8>, d: &[u8], k: usize) -> ()
+        requires k <= d.len(),
+        ensures chunk(out.as_slice(), old(out).len(), d, k), kept(old(out).as_slice(), out.as_slice(), old(out).len()), out.len() == old(out).len() + 5 + part(d.len(), k),
+    {
+        let left: usize = d.len() - k;
+        let n: usize = if left <= FULL {
+            left
+        } else {
+            FULL
+        };
+        out.push(if left <= FULL { 1 } else { 0 });
+        out.push((n % 256) as u8);
+        out.push((n / 256) as u8);
+        out.push(((FULL - n) % 256) as u8);
+        out.push(((FULL - n) / 256) as u8);
+        out.extend_from_slice(&d[k..k + n]);
+    }
+
+    #[effects(alloc)]
+    #[uses(gzip::four, kept)]
+    fn put_four(out: &mut Vec<u8>, v: u32) -> ()
+        ensures out.len() == old(out).len() + 4, kept(old(out).as_slice(), out.as_slice(), old(out).len()), gzip::four(out.as_slice(), old(out).len()) == v,
+    {
+        out.push((v % 256) as u8);
+        out.push((v / 256 % 256) as u8);
+        out.push((v / 65536 % 256) as u8);
+        out.push((v / 16777216) as u8);
+    }
+
+    #[summary("Appends the CRC-32 and the length of d")]
+    #[effects(alloc)]
+    #[uses(gzip::four, gzip::sealed, kept)]
+    fn put_seal(out: &mut Vec<u8>, d: &[u8]) -> ()
+        ensures out.len() == old(out).len() + 8, kept(old(out).as_slice(), out.as_slice(), old(out).len()), gzip::sealed(out.as_slice(), old(out).len(), d),
+    {
+        put_four(out, std::crc32::checksum(d));
+        put_four(out, (d.len() % 4294967296) as u32);
+    }
+
+    #[summary("Bytes that are those of d are read as they are")]
+    #[uses(bit_of, inflate_huffman::at, run)]
+    proof fn raw_run(s: &[u8], j: usize, n: usize, d: &[u8], k: usize, max: usize)
+        requires inflate_bits::small(s), j + n <= s.len(), k + n <= d.len(), d.len() <= max, run(s, j, n, d, k),
+        ensures inflate::raw(s, j, n, &inflate_huffman::seq(d, k), max) == inflate::Got::Done(bit_of(j + n), inflate_huffman::seq(d, k + n)),
+        decreases n,
+    {
+        if n > 0 {
+            inflate_huffman::size_seq(d, k);
+            assert(s[j] == d[k]);
+            assert(inflate_huffman::seq(d, k + 1) == inflate_huffman::Seq::Cons(inflate_huffman::at(s, j), Box::new(inflate_huffman::seq(d, k))));
+            inflate::raw_one(s, j, n, &inflate_huffman::seq(d, k), max);
+            raw_run(s, j + 1, n - 1, d, k + 1, max);
+        }
+    }
+
+    #[summary("The unit gzip reads the data d and no other from s, for every limit that d keeps: the header, the compressed data up to eight bytes before the end, and the checksum and the length")]
+    spec fn read_as(s: &[u8], d: &[u8], max: usize) -> bool {
+        gzip::headed(s, 0, Ok(10)) && 18 <= s.len() && gzip::sealed(s, s.len() - 8, d) && inflate::blocks(s, 80, &inflate_huffman::Seq::Nil, max) == inflate::Got::Done(bit_of(s.len() - 8), inflate::all(d))
+    }
+
+    #[summary("What wrap gives is read back as what was put in")]
+    #[uses(bit_of, count, inflate::all, inflate_huffman::seq, read_as, wrapped)]
+    proof fn reads_back(s: &[u8], d: &[u8], max: usize)
+        requires wrapped(s, d), d.len() <= max,
+        ensures read_as(s, d, max),
+    {
+        plain_is(s);
+        assert(inflate_huffman::seq(d, 0) == inflate_huffman::Seq::Nil);
+        all_read(s, d, 0, max);
+        assert(bit_of(10 + 5 * count(d.len()) + d.len()) == bit_of(s.len() - 8));
+    }
+
+    #[summary("The n bytes of s from j on are those of d from k on")]
+    spec fn run(s: &[u8], j: usize, n: usize, d: &[u8], k: usize) -> bool {
+        forall|i: usize| j <= i && i < j + n ==> #[trigger] s[i] == d[i - j + k]
+    }
+
+    #[effects(alloc)]
+    #[uses(count, filled, inflate_bits::small, kept, plain, wrapped)]
+    fn seal(out: &mut Vec<u8>, d: &[u8]) -> ()
+        requires d.len() <= 288230376151711744, plain(out.as_slice()), done(out.as_slice(), d, count(d.len())), out.len() == 10 + 5 * count(d.len()) + filled(d.len(), count(d.len())),
+        ensures wrapped(out.as_slice(), d),
+    {
+        put_seal(out, d);
+        proof {
+            done_still(old(out).as_slice(), out.as_slice(), d, count(d.len()));
+        }
+    }
+
+    #[summary("The block b of the data d stands at its place, after a header of ten bytes and b full blocks")]
+    spec fn stands(s: &[u8], d: &[u8], b: usize) -> bool {
+        10 + 65540 * b <= s.len() && 65535 * b <= d.len() && chunk(s, 10 + 65540 * b, d, 65535 * b)
+    }
+
+    #[summary("One block is read as the bytes it holds")]
+    #[uses(bit_of, chunk, inflate::block, inflate::stored, inflate::total, inflate::whole, part)]
+    proof fn stored_is(s: &[u8], i: usize, d: &[u8], k: usize, max: usize)
+        requires inflate_bits::small(s), chunk(s, i, d, k), d.len() <= max,
+        ensures inflate::block(0, s, 8 * i + 3, &inflate_huffman::seq(d, k), max) == inflate::Got::Done(bit_of(i + 5 + part(d.len(), k)), inflate_huffman::seq(d, k + part(d.len(), k))),
+    {
+        two_is(s, i + 1);
+        two_is(s, i + 3);
+        raw_run(s, i + 5, part(d.len(), k), d, k, max);
+        assert(inflate::whole(8 * i + 3) == 8 * (i + 1));
+    }
+
+    #[summary("Sixteen bits from the beginning of a byte are two bytes, the low one first")]
+    #[uses(inflate_bits::half)]
+    proof fn two_is(s: &[u8], i: usize)
+        requires inflate_bits::small(s), i + 2 <= s.len(),
+        ensures inflate_bits::low(s, 8 * i, 16) == s[i] + 256 * s[i + 1],
+    {
+        inflate_bits::low_byte(s, i, 0);
+        inflate_bits::low_byte(s, i + 1, 0);
+        inflate_bits::join_low(s, 8 * i, 8, 8);
+        inflate_bits::join_byte(s[i], s[i + 1]);
+    }
+
+    #[summary("The data d as one gzip member in stored blocks: 18 bytes more than d, and 5 for each 65,535 bytes begun. The same data always gives the same bytes. reads_back says that they are read as d")]
+    #[effects(alloc)]
+    #[uses(count, done, filled, plain)]
+    fn wrap(d: &[u8]) -> (r: Vec<u8>)
+        requires d.len() <= 288230376151711744,
+        ensures wrapped(r.as_slice(), d),
+    {
+        let mut out: Vec<u8> = Vec::new();
+        out.push(31);
+        out.push(139);
+        out.push(8);
+        out.resize(9, 0);
+        out.push(255);
+        let m: usize = if d.len() == 0 {
+            1
+        } else {
+            (d.len() - 1) / FULL + 1
+        };
+        for b in 0..m
+            invariant m == count(d.len()), plain(out.as_slice()), done(out.as_slice(), d, b), out.len() == 10 + 5 * b + filled(d.len(), b),
+        {
+            put_block(&mut out, d, b);
+        }
+        seal(&mut out, d);
+        out
+    }
+
+    #[summary("s is a header of ten bytes, the data d in stored blocks, its CRC-32 and its length, and nothing more")]
+    spec fn wrapped(s: &[u8], d: &[u8]) -> bool {
+        inflate_bits::small(s) && plain(s) && done(s, d, count(d.len())) && s.len() == 18 + 5 * count(d.len()) + d.len() && gzip::sealed(s, s.len() - 8, d)
+    }
+}

@@ -1,0 +1,139 @@
+#[summary("Reads items, one on a line: d or f, a space, the name in hexadecimal, a space, the data in hexadecimal; prints the archive in hexadecimal, with zN for N bytes of 0, or none when an item is not fit")]
+mod write {
+    #[summary("The bytes that the digits from a to b state")]
+    #[effects(alloc)]
+    fn bytes(x: &[u8], a: usize, b: usize) -> Vec<u8>
+        requires a <= b, b <= x.len(),
+    {
+        let mut v: Vec<u8> = Vec::new();
+        let mut i: usize = a;
+        while b - i >= 2
+            invariant a <= i, i <= b, b <= x.len(),
+            decreases b - i,
+        {
+            v.push(digit(x[i]) * 16 + digit(x[i + 1]));
+            i = i + 2;
+        }
+        v
+    }
+
+    #[effects(pure)]
+    fn digit(c: u8) -> (r: u8)
+        ensures r < 16,
+    {
+        if 48 <= c && c <= 57 {
+            c - 48
+        } else if 97 <= c && c <= 102 {
+            c - 87
+        } else {
+            0
+        }
+    }
+
+    #[summary("Writes the digits so far and then how many zeros follow them")]
+    #[effects(alloc)]
+    fn gap(out: &mut String, t: &mut Vec<u8>, zeros: u64) -> () {
+        if zeros > 0 {
+            match String::from_utf8(t.clone()) {
+                Ok(h) => out.push_str(h.as_str()),
+                Err(e) => out.push_str("?"),
+            }
+            out.push_str("z");
+            std::num::push_u64(out, zeros);
+            out.push_str(" ");
+            t.truncate(0);
+        }
+    }
+
+    #[effects(alloc)]
+    fn items(x: &[u8]) -> Vec<tar_write::Item> {
+        let mut v: Vec<tar_write::Item> = Vec::new();
+        let mut i: usize = 0;
+        while x.len() - i >= 3
+            invariant i <= x.len(),
+            decreases x.len() - i,
+        {
+            let e: usize = upto(x, i + 2, 10);
+            let m: usize = upto(x, i + 2, 32);
+            let n: usize = if m < e {
+                m
+            } else {
+                e
+            };
+            let d: usize = if n < e {
+                n + 1
+            } else {
+                e
+            };
+            v.push(tar_write::Item { name: bytes(x, i + 2, n), dir: x[i] == 100, data: bytes(x, d, e) });
+            i = if e < x.len() {
+                e + 1
+            } else {
+                e
+            };
+        }
+        v
+    }
+
+    #[effects(alloc, io, nondet)]
+    fn main() -> () {
+        let mut x: Vec<u8> = Vec::new();
+        match std::io::read_to_end(&mut x) {
+            Ok(n) => {},
+            Err(e) => { std::process::exit(2); },
+        }
+        let v: Vec<tar_write::Item> = items(x.as_slice());
+        let mut out: String = String::new();
+        match tar_write::archive(v.as_slice()) {
+            None => out.push_str("none"),
+            Some(s) => pack(&mut out, s.as_slice()),
+        }
+        print_str(out.as_str());
+    }
+
+    #[effects(pure)]
+    fn nibble(d: u8) -> u8
+        requires d < 16,
+    {
+        if d < 10 {
+            48 + d
+        } else {
+            87 + d
+        }
+    }
+
+    #[effects(alloc)]
+    fn pack(out: &mut String, v: &[u8]) -> () {
+        let mut t: Vec<u8> = Vec::new();
+        let mut zeros: u64 = 0;
+        for k in 0..v.len()
+            invariant zeros <= k,
+        {
+            if v[k] == 0 {
+                zeros = zeros + 1;
+            } else {
+                gap(out, &mut t, zeros);
+                zeros = 0;
+                t.push(nibble(v[k] / 16));
+                t.push(nibble(v[k] % 16));
+            }
+        }
+        gap(out, &mut t, zeros);
+    }
+
+    #[summary("The first position from a on that holds c, the end when none does")]
+    #[effects(pure)]
+    fn upto(x: &[u8], a: usize, c: u8) -> (r: usize)
+        requires a <= x.len(),
+        ensures a <= r, r <= x.len(),
+    {
+        let mut i: usize = a;
+        while i < x.len() && x[i] != c
+            invariant a <= i, i <= x.len(),
+            decreases x.len() - i,
+        {
+            i = i + 1;
+        }
+        i
+    }
+}

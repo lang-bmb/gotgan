@@ -25,6 +25,14 @@ The compressed data itself is read by the package [`inflate`](../inflate), as th
 
 **Proof cost** (the compiler of 2026-12-29, Z3 4.15.4): 7 definitions, 115 obligations, total rlimit 5,386,856, the largest single query 500,748. The largest definition is `skip_fields` with 4,096,117. The proofs of `inflate` are used, not repeated.
 
+## Writing (`src/gzip_write.bmb`)
+
+`wrap(data)` gives one member whose data is stored, not compressed (RFC 1951 3.2.4): 18 bytes more than the data, and 5 for each 65,535 bytes begun. It is not a port: the origin's level 0 cuts the blocks in its own way.
+
+- **What is written is read back.** `wrap` ensures `wrapped`, the form of the bytes, and the lemma `reads_back` says what follows from it: the specifications that `member` reads by give the data and no other, up to the end, for every limit that the data keeps.
+- `tests/write.txt` holds 111 inputs and members made byte by byte by another program, which the origin reads back (`tests/reference/src/bin/write.rs`). The bytes are the same.
+- Proof cost: 17 definitions, 188 obligations, total rlimit 2,925,303, the largest single query 501,282.
+
 ## What was changed, and why
 
 - **The data is in memory, and the most bytes of output are given.** The origin reads a stream. Data that would give more is the error `Body(Limit)`.
@@ -36,4 +44,4 @@ The compressed data itself is read by the package [`inflate`](../inflate), as th
 
 ## What was left out
 
-Writing, the fields of the header (name, comment, time, system), and reading from a stream.
+Compressing, the fields of the header (name, comment, time, system), and streams.

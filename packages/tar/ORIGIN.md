@@ -29,6 +29,14 @@
 
 **Wrong versions.** Of the 530 one-place changes `bmb mutate` makes, 465 give a wrong answer or end the program on the tests below, and the proof refuses every one. 2 are proved and mean the same: a test against a length that cannot be, and a loop that goes round once more for nothing. The proof refuses the other 63, which the tests do not tell apart: a third are in the binary form of a size, of which the tests hold only small ones and ones past the end.
 
+## Writing (`src/tar_write.bmb`)
+
+`archive(items)` gives the archive of files and directories in the ustar form, as the origin's `Builder` does with `Header::new_ustar`: mode 644 or 755, and 0 for the owner and the time, so that the same items always give the same bytes.
+
+- **What is written is read back.** The contract is `reads_from`: the specification of the reading side, `walk`, gives the items in their order, with their names, kinds and data, and then the end. It holds for every list of items whose names have 1 to 100 bytes and no 0, and whose files are under 8 GiB; for any other list, and only then, the result is `None`.
+- `tests/write.txt` holds 182 lists and the archive the origin writes of each (`tests/reference/src/bin/write.rs`). The bytes are the same.
+- Proof cost: 43 definitions, 458 obligations, total rlimit 6,466,283, the largest single query 502,458.
+
 ## What was changed, and why
 
 - **The archive is in memory.** The origin reads a stream, so it gives a member whose data is cut off and fails later, when the data is read or passed over. Here that member is the error `Truncated` at once.
@@ -37,7 +45,7 @@
 
 ## What was left out
 
-Writing archives, unpacking to files, sparse files (the kind `S`, the error `Sparse`), and the fields for times, owners and permissions. A global pax header (`g`) is given as a member, as in the origin.
+Writing long names (over 100 bytes), links, times, owners and permissions; unpacking to files, sparse files (the kind `S`, the error `Sparse`), and reading the fields for times, owners and permissions. A global pax header (`g`) is given as a member, as in the origin.
 
 ## Speed
 

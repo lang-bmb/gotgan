@@ -41,7 +41,11 @@
 #      out as it went in; a name that leads out, an absolute name, a symbolic
 #      and a hard link, a cut, a changed and a longer archive, a file that is
 #      no archive and a directory that exists are refused (2), and none of
-#      them leaves anything behind.
+#      them leaves anything behind;
+#  11. `gotgan pack` on the package hex and on gotgan itself: twice the same
+#      bytes, with the sha256 it states, which tar and `gotgan unpack` give
+#      back as the package's files; an archive that exists, a file that is
+#      missing and a name that is too long are refused (2).
 # It runs on copies of this repository's files, so that every cache starts
 # empty; gotgan itself is proved with --no-cache.
 # Every line gotgan writes on standard output must be a JSON object. The
@@ -390,6 +394,36 @@ echo 'not an archive' > "$u/plain.tgz"
 refused 'not gzip data' plain
 expect 2 'No such file' unpack "$u/none.tgz" "$u/out-none"
 expect 2 'usage' unpack "$u/good.tgz"
+
+# 11. Packing a package.
+for d in "$fixtures/hex" "$work/copy"; do
+    n=$(basename "$d")
+    a="$work/$n.crate"
+    expect 0 '"command":"pack"' --package "$d" pack "$a"
+    if ! grep -q "\"sha256\":\"$(sha256sum "$a" | cut -d' ' -f1)\"" "$work/out"; then
+        echo "FAIL gotgan pack $n: not the archive's sha256" >&2
+        failed=1
+    fi
+    expect 0 '"command":"pack"' --package "$d" pack "$a.2"
+    expect 0 '"command":"unpack"' unpack "$a" "$work/$n.out"
+    mkdir "$work/$n.tar"
+    if ! cmp "$a" "$a.2" >&2 || ! tar -xzf "$a" -C "$work/$n.tar" || ! diff -r "$work/$n.out" "$work/$n.tar" >&2; then
+        echo "FAIL gotgan pack $n: not the same archive twice, or not what tar reads" >&2
+        failed=1
+    fi
+    if diff -r "$work/$n.out"/*/ "$d" | grep -v '^Only in '"$d"; then
+        echo "FAIL gotgan pack $n: not the package's files" >&2
+        failed=1
+    fi
+done
+expect 2 'File exists' --package "$fixtures/hex" pack "$work/hex.crate"
+cp -r "$fixtures/hex" "$work/lack"
+rm "$work/lack/src/hex.bmb"
+expect 2 'src/hex.bmb: No such file' --package "$work/lack" pack "$work/lack.crate"
+cp -r "$fixtures/hex" "$work/wide"
+: > "$work/wide/LICENSE-$long"
+expect 2 'longer than 100 bytes' --package "$work/wide" pack "$work/wide.crate"
+expect 2 'usage' pack
 
 if [ $failed -eq 0 ]; then
     echo "check: ok"

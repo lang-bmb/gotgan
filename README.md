@@ -61,6 +61,7 @@ The `hex` package of `bmb-packages` runs its tests with `tests/run.sh`. The same
 ```
 gotgan [--package DIR] check | fmt | [--no-cache] verify | [--no-cache] test | [--no-cache] build | new NAME
 gotgan compat OLD NEW
+gotgan [--package DIR] pack ARCHIVE
 gotgan unpack ARCHIVE DIR
 ```
 
@@ -78,6 +79,7 @@ The package is the directory `DIR` (default: the current directory). Every comma
 - `gotgan new NAME`: writes a new package `NAME` into the directory `NAME`, or `DIR` with `--package DIR`: `package.json` (with `licence` and `origin` to fill in), `src/NAME.bmb` with one proved function, a test suite (`tests/driver.bmb`, which reads only its argument, and `tests/cases.txt`, whose header names its format) that passes, and an `ORIGIN.md` to fill in; all of it in normal form. It writes no file that exists, and refuses a name that cannot name a unit or is `driver` (the skeleton's test unit); for a name with `-` it suggests the spelling with `_`.
 
 - `gotgan compat OLD NEW`: whether the edition of a library in the directory `NEW` may replace the one in `OLD` for every package that depends on it (see Editions).
+- `gotgan pack ARCHIVE`: writes the package into the new file `ARCHIVE`, a gzip-compressed tar archive whose names begin with `NAME-VERSION/`. It holds `package.json`, the files at the top named `ORIGIN.md`, `README.md`, `CHANGELOG.md` or `LICENSE...`, the units, and the units and case files of the tests; not the packages it depends on. The data is stored, not compressed. The same files always give the same bytes, and the row states their `sha256`. That reading the archive gives these files back is proved. A name over 100 bytes is refused.
 - `gotgan unpack ARCHIVE DIR`: writes the files of a gzip-compressed tar archive (a `.crate` or `.tar.gz` file) into the new directory `DIR`. The whole archive is read and judged before anything is written. It is refused (exit code 2) when its checksums or its form are wrong, when something follows it, when it holds more than 512 MiB, when it holds anything but files and directories (so no links), or when a name in it is absolute, has a component `..` or is not UTF-8. That every name written stays below `DIR` is proved. No file is written over, and `DIR` must not exist. Permissions and times are not kept. When writing itself fails, what was written stays there.
 
 ### Editions

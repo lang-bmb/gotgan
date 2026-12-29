@@ -3,6 +3,7 @@ name = "reference"
 version = "0.0.0"
 edition = "2021"
 publish = false
+default-run = "reference"
 
 [dependencies]
 crc32fast = "1"

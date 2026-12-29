@@ -1,9 +1,9 @@
 {
   "name": "gzip",
-  "version": "0.1.0",
-  "summary": "Decoding of gzip data (RFC 1952) in memory, member by member, proved to give a member's output exactly when its header, its compressed data, its checksum and its length are right",
+  "version": "0.1.1",
+  "summary": "Reading gzip data (RFC 1952) in memory, member by member, and writing it uncompressed; proved to give a member's output exactly when its header, its compressed data, its checksum and its length are right",
   "licence": "MIT",
-  "units": ["gzip"],
+  "units": ["gzip", "gzip_write"],
   "deps": { "std": ["crc32"], "packages": { "inflate": { "path": "../inflate" } } },
   "origin": {
     "crate": "flate2",
@@ -13,6 +13,7 @@
     "licence": "MIT OR Apache-2.0"
   },
   "tests": [
-    { "units": ["driver"], "cases": ["cases.txt", "reference.txt"], "format": "args|stdin|stdout" }
+    { "units": ["driver"], "cases": ["cases.txt", "reference.txt"], "format": "args|stdin|stdout" },
+    { "units": ["write"], "cases": ["write.txt"], "format": "args|stdin|stdout" }
   ]
 }

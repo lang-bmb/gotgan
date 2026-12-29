@@ -1,0 +1,647 @@
+#[summary("Writing tar archives in memory: files and directories in the ustar form, proved to be read back by the unit tar as what was put in")]
+mod tar_write {
+    #[summary("The most bytes of a file whose size has eleven octal digits")]
+    const MOST: usize = 8589934591;
+
+    #[summary("What is put into an archive: a directory, or a file with its bytes")]
+    struct Item { name: Vec<u8>, dir: bool, data: Vec<u8> }
+
+    #[summary("The first k bytes of the headers at a in s and at b in t are the same, but for the eight of the checksum")]
+    spec fn alike(s: &[u8], a: usize, t: &[u8], b: usize, k: usize) -> bool {
+        forall|j: usize| j < k && (j < 148 || 156 <= j) ==> #[trigger] s[a + j] == t[b + j]
+    }
+
+    #[summary("The first k items of v are fit")]
+    spec fn all_fit(v: &[Item], k: usize) -> bool
+        decreases k,
+    {
+        k == 0 || all_fit(v, k - 1) && fit(&v[k - 1])
+    }
+
+    #[summary("Items that stand in s from its beginning, with 512 bytes of 0 behind them, are read back")]
+    #[uses(fit, laid, place, reads_from, tar::raw_from, tar::sized, tar::walk)]
+    proof fn all_read(s: &[u8], v: &[Item], k: usize)
+        requires k <= v.len(), each_laid(s, v), 0 <= place(v, k), place(v, k) <= s.len(), 0 <= place(v, v.len()), place(v, v.len()) + 512 <= s.len(), tar::zeros(s, place(v, v.len())),
+        ensures reads_from(s, place(v, k), v, k),
+        decreases v.len() - k,
+    {
+        if k < v.len() {
+            assert(stands(s, v, k));
+            header_is(s, place(v, k), v, k);
+            all_read(s, v, k + 1);
+        }
+    }
+
+    #[summary("The archive of the items v in their order, with the two blocks of 0 that end it; none when an item is not fit. The unit tar reads the same items in it, with the same names, kinds and data, and nothing more")]
+    #[effects(alloc)]
+    #[uses(laid_to, place)]
+    fn archive(v: &[Item]) -> (r: Option<Vec<u8>>)
+        ensures match r { None => !all_fit(v, v.len()), Some(s) => reads_from(s.as_slice(), 0, v, 0), },
+    {
+        let mut out: Vec<u8> = Vec::new();
+        for k in 0..v.len()
+            invariant laid_to(out.as_slice(), v, k), place(v, k) == out.len(),
+        {
+            if !is_fit(&v[k]) {
+                proof {
+                    unfit(v, k, v.len());
+                }
+                return None;
+            }
+            put_item(&mut out, v, k);
+        }
+        finish(&mut out, v);
+        Some(out)
+    }
+
+    spec fn blank(s: &[u8], i: usize, e: usize) -> bool {
+        forall|j: usize| i <= j && j < e ==> #[trigger] s[j] == 0
+    }
+
+    #[uses(blank, kept)]
+    proof fn blank_still(s: &[u8], t: &[u8], i: usize, e: usize, k: usize)
+        requires kept(s, t, k), e <= k, blank(s, i, e),
+        ensures blank(t, i, e),
+    {}
+
+    #[summary("t is s but for the bytes from i to e")]
+    spec fn changed(s: &[u8], t: &[u8], i: usize, e: usize) -> bool {
+        t.len() == s.len() && (forall|j: usize| j < s.len() && (j < i || e <= j) ==> #[trigger] t[j] == s[j])
+    }
+
+    #[summary("The digit of n in octal that has k digits after it, as a byte of text")]
+    spec fn digit(n: u64, k: usize) -> u64
+        decreases k,
+    {
+        if k == 0 {
+            48 + n % 8
+        } else {
+            digit(n / 8, k - 1)
+        }
+    }
+
+    #[summary("The bytes from i to e are n in octal, with zeros before it")]
+    spec fn digits(s: &[u8], i: usize, e: usize, n: u64) -> bool {
+        forall|j: usize| i <= j && j < e ==> #[trigger] s[j] == digit(n, e - 1 - j)
+    }
+
+    #[uses(digits, kept)]
+    proof fn digits_still(s: &[u8], t: &[u8], i: usize, e: usize, n: u64, k: usize)
+        requires kept(s, t, k), e <= k, digits(s, i, e, n),
+        ensures digits(t, i, e, n),
+    {}
+
+    proof fn digits_text(s: &[u8], i: usize, e: usize, n: u64)
+        requires i <= e, e <= s.len(), digits(s, i, e, n),
+        ensures textual(s, i, e),
+        decreases e - i,
+    {
+        if i < e {
+            assert(forall|j: usize| i <= j && j < e - 1 ==> #[trigger] s[j] == digit(n / 8, e - 1 - 1 - j));
+            digits_text(s, i, e - 1, n / 8);
+            assert(s[e - 1] == digit(n, 0));
+        }
+    }
+
+    spec fn each_laid(s: &[u8], v: &[Item]) -> bool {
+        forall|k: usize| k < v.len() ==> #[trigger] stands(s, v, k)
+    }
+
+    #[summary("A field of n bytes at a that begins with m octal digits of v and a 0 states v")]
+    #[uses(tar::left, tar::right, tar::space)]
+    proof fn field_is(s: &[u8], a: usize, n: usize, m: usize, v: u64)
+        requires 0 < m, m < n, a + n <= s.len(), digits(s, a, a + m, v), s[a + m] == 0, fits(v, m),
+        ensures tar::field(s, a, n) == Some(v),
+    {
+        digits_text(s, a, a + m, v);
+        first_is(s, a, a + n, 0, a + m);
+        assert(s[a] >= 48 && s[a + m - 1] >= 48);
+        assert(tar::left(s, a, a + m) == a);
+        assert(tar::right(s, a, a + m) == a + m);
+        reads(s, a, a + m, v);
+    }
+
+    #[summary("The header at a is that of a member of n bytes with that name, without its checksum")]
+    spec fn filled(s: &[u8], a: usize, name: &[u8], dir: bool, n: usize) -> bool {
+        placed(s, a, 100, name) && single(s, a, dir) && digits(s, a + 100, a + 107, if dir { 493 } else { 420 }) && digits(s, a + 108, a + 115, 0) && digits(s, a + 116, a + 123, 0) && digits(s, a + 124, a + 135, n) && digits(s, a + 136, a + 147, 0) && blank(s, a + 157, a + 257) && blank(s, a + 265, a + 512)
+    }
+
+    #[effects(alloc)]
+    #[uses(each_laid, kept, place, tar::zeros, up_to)]
+    fn finish(out: &mut Vec<u8>, v: &[Item]) -> ()
+        requires laid_to(out.as_slice(), v, v.len()), place(v, v.len()) == out.len(),
+        ensures reads_from(out.as_slice(), 0, v, 0),
+    {
+        let n: usize = out.len();
+        out.resize(n + 1024, 0);
+        proof {
+            still_to(old(out).as_slice(), out.as_slice(), v, v.len());
+            one_by_one(out.as_slice(), v, v.len());
+            all_read(out.as_slice(), v, 0);
+        }
+    }
+
+    proof fn first_is(s: &[u8], i: usize, e: usize, b: u8, z: usize)
+        requires i <= z, z <= e, e <= s.len(), without(s, i, z, b), z == e || s[z] == b,
+        ensures tar::first(s, i, e, b) == z,
+        decreases z - i,
+    {
+        if i < z {
+            assert(s[i] != b);
+            first_is(s, i + 1, e, b, z);
+        }
+    }
+
+    #[summary("m can be put into an archive: its name is short and its data not larger than a header states")]
+    spec fn fit(m: &Item) -> bool {
+        short(m.name.as_slice()) && weight(m) <= MOST
+    }
+
+    #[summary("n has at most k digits in octal")]
+    spec fn fits(n: u64, k: usize) -> bool
+        decreases k,
+    {
+        if k == 0 {
+            n == 0
+        } else {
+            fits(n / 8, k - 1)
+        }
+    }
+
+    #[summary("The bytes d stand at i")]
+    spec fn follows(s: &[u8], i: usize, d: &[u8]) -> bool {
+        forall|j: usize| i <= j && j < i + d.len() ==> #[trigger] s[j] == d[j - i]
+    }
+
+    #[summary("A header that is filled and summed is read as what it was filled with")]
+    #[uses(filled, fit, laid, marked, read_as, single, tar::chosen, tar::named, tar::sized, tar::walk)]
+    proof fn header_is(s: &[u8], a: usize, v: &[Item], k: usize)
+        requires k < v.len(), laid(s, a, &v[k]),
+        ensures read_as(s, a, v[k].name.as_slice(), v[k].dir, weight(&v[k])),
+    {
+        raw_is(s, a, v, k);
+        name_is(s, a, v, k);
+        assert(blank(s, a + 265, a + 512));
+        assert(without(s, a + 345, a + 345, 0));
+        first_is(s, a + 345, a + 500, 0, a + 345);
+    }
+
+    #[summary("A header that stands in s stands in every t that begins like s up to its end")]
+    #[uses(filled)]
+    proof fn header_still(s: &[u8], t: &[u8], a: usize, v: &[Item], k: usize, n: usize)
+        requires k < v.len(), a + 512 <= s.len(), kept(s, t, a + 512), filled(s, a, v[k].name.as_slice(), v[k].dir, n), summed(s, a),
+        ensures filled(t, a, v[k].name.as_slice(), v[k].dir, n), summed(t, a),
+    {
+        placed_still(s, t, a, 100, v, k, a + 512);
+        single_still(s, t, a, v[k].dir);
+        digits_still(s, t, a + 100, a + 107, if v[k].dir { 493 } else { 420 }, a + 512);
+        digits_still(s, t, a + 108, a + 115, 0, a + 512);
+        digits_still(s, t, a + 116, a + 123, 0, a + 512);
+        digits_still(s, t, a + 124, a + 135, n, a + 512);
+        digits_still(s, t, a + 136, a + 147, 0, a + 512);
+        blank_still(s, t, a + 157, a + 257, a + 512);
+        blank_still(s, t, a + 265, a + 512, a + 512);
+        summed_still(s, t, a);
+    }
+
+    #[summary("The data of m stands at i")]
+    spec fn held(s: &[u8], i: usize, m: &Item) -> bool {
+        forall|j: usize| i <= j && j < i + weight(m) ==> #[trigger] s[j] == m.data[j - i]
+    }
+
+    #[effects(pure)]
+    #[uses(fit, short, weight)]
+    fn is_fit(m: &Item) -> (r: bool)
+        ensures r == fit(m),
+    {
+        if m.name.len() == 0 || m.name.len() > 100 || !m.dir && m.data.len() > MOST {
+            return false;
+        }
+        for i in 0..m.name.len()
+            invariant forall|j: usize| j < i ==> #[trigger] m.name[j] != 0,
+        {
+            if m.name[i] == 0 {
+                return false;
+            }
+        }
+        true
+    }
+
+    spec fn is_some(o: Option<u64>, n: u64) -> bool {
+        o == Some(n)
+    }
+
+    #[summary("The bytes of s and t before k are the same")]
+    spec fn kept(s: &[u8], t: &[u8], k: usize) -> bool {
+        k <= s.len() && k <= t.len() && (forall|j: usize| j < k ==> #[trigger] t[j] == s[j])
+    }
+
+    #[uses(kept)]
+    proof fn kept_less(s: &[u8], t: &[u8], k: usize, n: usize)
+        requires kept(s, t, n), k <= n,
+        ensures kept(s, t, k),
+    {}
+
+    #[summary("The item m stands at a: its header, its data")]
+    spec fn laid(s: &[u8], a: usize, m: &Item) -> bool {
+        fit(m) && a + 512 + padded(weight(m)) <= s.len() && filled(s, a, m.name.as_slice(), m.dir, weight(m)) && summed(s, a) && held(s, a + 512, m)
+    }
+
+    #[summary("The first k items of v stand in s, one behind the other")]
+    spec fn laid_to(s: &[u8], v: &[Item], k: usize) -> bool
+        decreases k,
+    {
+        k == 0 || laid_to(s, v, k - 1) && 0 <= place(v, k - 1) && place(v, k - 1) <= s.len() && laid(s, place(v, k - 1), &v[k - 1])
+    }
+
+    #[summary("The mark of the ustar form at i: ustar, a 0 and the version 00")]
+    spec fn marked(s: &[u8], i: usize) -> bool {
+        s[i] == 117 && s[i + 1] == 115 && s[i + 2] == 116 && s[i + 3] == 97 && s[i + 4] == 114 && s[i + 5] == 0 && s[i + 6] == 48 && s[i + 7] == 48
+    }
+
+    #[uses(short)]
+    proof fn name_is(s: &[u8], a: usize, v: &[Item], k: usize)
+        requires k < v.len(), a + 100 <= s.len(), short(v[k].name.as_slice()), placed(s, a, 100, v[k].name.as_slice()),
+        ensures s[a] != 0, tar::first(s, a, a + 100, 0) == a + v[k].name.len(), tar::joined(v[k].name.as_slice(), s, a + 345, a + 345, a, a + v[k].name.len()),
+    {
+        assert(s[a] == v[k].name[0]);
+        assert(without(s, a, a + v[k].name.len(), 0));
+        first_is(s, a, a + 100, 0, a + v[k].name.len());
+    }
+
+    proof fn octal_more(s: &[u8], i: usize, e: usize, v: u64, w: u64)
+        requires i <= e, e < s.len(), 48 <= s[e], s[e] <= 55, tar::octal(s, i, e, v) == Some(w), w < 2305843009213693952,
+        ensures is_some(tar::octal(s, i, e + 1, v), w * 8 + (s[e] - 48)),
+        decreases e - i,
+    {
+        if i < e {
+            octal_more(s, i + 1, e, v * 8 + (s[i] - 48), w);
+        } else {
+            assert(is_some(tar::octal(s, i + 1, e + 1, v * 8 + (s[e] - 48)), v * 8 + (s[e] - 48)));
+        }
+    }
+
+    #[uses(laid_to, stands, up_to)]
+    proof fn one_by_one(s: &[u8], v: &[Item], k: usize)
+        requires k <= v.len(), laid_to(s, v, k),
+        ensures up_to(s, v, k),
+        decreases k,
+    {
+        if k > 0 {
+            one_by_one(s, v, k - 1);
+        }
+    }
+
+    #[summary("Appends zeros, as many as n bytes need up to a multiple of 512")]
+    #[effects(alloc)]
+    #[uses(kept, padded)]
+    fn pad(out: &mut Vec<u8>, n: usize) -> ()
+        requires n <= MOST,
+        ensures kept(old(out).as_slice(), out.as_slice(), old(out).len()), n + (out.len() - old(out).len()) == padded(n),
+    {
+        let a: usize = out.len();
+        out.resize(a + ((n + 511) / 512 * 512 - n), 0);
+    }
+
+    #[summary("n up to a multiple of 512")]
+    spec fn padded(n: usize) -> usize {
+        (n + 511) / 512 * 512
+    }
+
+    #[summary("Where the item k of v stands in the archive")]
+    spec fn place(v: &[Item], k: usize) -> usize
+        decreases k,
+    {
+        if k == 0 {
+            0
+        } else {
+            place(v, k - 1) + 512 + padded(weight(&v[k - 1]))
+        }
+    }
+
+    #[summary("The text t stands at i, with zeros after it up to n bytes")]
+    spec fn placed(s: &[u8], i: usize, n: usize, t: &[u8]) -> bool {
+        t.len() <= n && (forall|j: usize| i <= j && j < i + t.len() ==> #[trigger] s[j] == t[j - i]) && (forall|j: usize| i + t.len() <= j && j < i + n ==> #[trigger] s[j] == 0)
+    }
+
+    #[uses(kept, placed)]
+    proof fn placed_still(s: &[u8], t: &[u8], i: usize, n: usize, v: &[Item], k: usize, e: usize)
+        requires k < v.len(), kept(s, t, e), i + n <= e, placed(s, i, n, v[k].name.as_slice()),
+        ensures placed(t, i, n, v[k].name.as_slice()),
+    {}
+
+    #[summary("Appends the bytes d and the zeros behind them")]
+    #[effects(alloc)]
+    #[uses(follows, kept)]
+    fn put_bytes(out: &mut Vec<u8>, d: &[u8]) -> ()
+        requires d.len() <= MOST,
+        ensures kept(old(out).as_slice(), out.as_slice(), old(out).len()), out.len() == old(out).len() + padded(d.len()), follows(out.as_slice(), old(out).len(), d),
+    {
+        out.extend_from_slice(d);
+        pad(out, d.len());
+    }
+
+    #[effects(alloc)]
+    #[uses(follows, held, kept, weight)]
+    fn put_data(out: &mut Vec<u8>, v: &[Item], k: usize, n: usize) -> ()
+        requires k < v.len(), n == weight(&v[k]), n <= MOST, 512 <= out.len(), filled(out.as_slice(), out.len() - 512, v[k].name.as_slice(), v[k].dir, n), summed(out.as_slice(), out.len() - 512),
+        ensures kept(old(out).as_slice(), out.as_slice(), old(out).len()), out.len() == old(out).len() + padded(n), held(out.as_slice(), old(out).len(), &v[k]), filled(out.as_slice(), old(out).len() - 512, v[k].name.as_slice(), v[k].dir, n), summed(out.as_slice(), old(out).len() - 512),
+    {
+        let a: usize = out.len();
+        if v[k].dir {
+            pad(out, n);
+        } else {
+            put_bytes(out, v[k].data.as_slice());
+        }
+        proof {
+            header_still(old(out).as_slice(), out.as_slice(), a - 512, v, k, n);
+        }
+    }
+
+    #[summary("Appends the header of a member of n bytes")]
+    #[effects(alloc)]
+    #[uses(alike, blank, filled, kept, marked, placed, single, summed)]
+    fn put_header(out: &mut Vec<u8>, name: &[u8], dir: bool, n: usize) -> ()
+        requires short(name), n <= MOST,
+        ensures out.len() == old(out).len() + 512, kept(old(out).as_slice(), out.as_slice(), old(out).len()), filled(out.as_slice(), old(out).len(), name, dir, n), summed(out.as_slice(), old(out).len()),
+    {
+        let a: usize = out.len();
+        out.extend_from_slice(name);
+        out.resize(a + 512, 0);
+        put_octal(out, a + 100, a + 107, if dir { 493 } else { 420 });
+        put_octal(out, a + 108, a + 115, 0);
+        put_octal(out, a + 116, a + 123, 0);
+        put_octal(out, a + 124, a + 135, n as u64);
+        put_octal(out, a + 136, a + 147, 0);
+        out[a + 156] = if dir {
+            53
+        } else {
+            48
+        };
+        out[a + 257] = 117;
+        out[a + 258] = 115;
+        out[a + 259] = 116;
+        out[a + 260] = 97;
+        out[a + 261] = 114;
+        out[a + 263] = 48;
+        out[a + 264] = 48;
+        put_sum(out, a);
+    }
+
+    #[summary("Appends the item k, whose place is the end of out")]
+    #[effects(alloc)]
+    #[uses(held, kept, laid, laid_to, place)]
+    fn put_item(out: &mut Vec<u8>, v: &[Item], k: usize) -> ()
+        requires k < v.len(), fit(&v[k]), laid_to(out.as_slice(), v, k), place(v, k) == out.len(),
+        ensures laid_to(out.as_slice(), v, k + 1), place(v, k + 1) == out.len(),
+    {
+        let n: usize = if v[k].dir {
+            0
+        } else {
+            v[k].data.len()
+        };
+        put_whole(out, v, k, n);
+        proof {
+            still_to(old(out).as_slice(), out.as_slice(), v, k);
+        }
+    }
+
+    #[summary("Writes n in octal to the bytes from i to e")]
+    #[effects(pure)]
+    fn put_octal(s: &mut Vec<u8>, i: usize, e: usize, n: u64) -> ()
+        requires i <= e, e <= s.len(),
+        ensures digits(s.as_slice(), i, e, n), changed(old(s).as_slice(), s.as_slice(), i, e),
+        decreases e - i,
+    {
+        if i < e {
+            s[e - 1] = 48 + (n % 8) as u8;
+            put_octal(s, i, e - 1, n / 8);
+            proof {
+                assert(forall|j: usize| i <= j && j < e - 1 ==> digit(n, e - 1 - j) == #[trigger] s[j]);
+                assert(s[e - 1] == digit(n, 0));
+            }
+        }
+    }
+
+    #[summary("Writes the checksum of the header at a")]
+    #[effects(pure)]
+    #[uses(alike, summed)]
+    fn put_sum(s: &mut Vec<u8>, a: usize) -> ()
+        requires a + 512 <= s.len(), s[a + 155] == 0,
+        ensures summed(s.as_slice(), a), changed(old(s).as_slice(), s.as_slice(), a + 148, a + 155),
+    {
+        let c: u64 = total(s.as_slice(), a);
+        put_octal(s, a + 148, a + 155, c);
+        proof {
+            sum_same(old(s).as_slice(), a, s.as_slice(), a, 512);
+        }
+    }
+
+    #[summary("Appends the header, the data and the zeros behind it")]
+    #[effects(alloc)]
+    #[uses(fit, held, kept, laid)]
+    fn put_whole(out: &mut Vec<u8>, v: &[Item], k: usize, n: usize) -> ()
+        requires k < v.len(), fit(&v[k]), n == weight(&v[k]),
+        ensures laid(out.as_slice(), old(out).len(), &v[k]), kept(old(out).as_slice(), out.as_slice(), old(out).len()), out.len() == old(out).len() + 512 + padded(n),
+    {
+        put_header(out, v[k].name.as_slice(), v[k].dir, n);
+        put_data(out, v, k, n);
+    }
+
+    #[summary("What a header says that is filled and summed")]
+    #[uses(blank, filled, fit, laid, single, tar::size, tar::stated, tar::zeros)]
+    proof fn raw_is(s: &[u8], a: usize, v: &[Item], k: usize)
+        requires k < v.len(), laid(s, a, &v[k]),
+        ensures tar::raw_from(s, a, None) == Ok(Some(tar::Raw { kind: if v[k].dir { 53 } else { 48 }, at: a, start: a + 512, end: a + 512 + weight(&v[k]), next: a + 512 + padded(weight(&v[k])) })),
+    {
+        size_fits(weight(&v[k]));
+        digits_text(s, a + 124, a + 135, weight(&v[k]));
+        field_is(s, a + 124, 12, 11, weight(&v[k]));
+        sum_is(s, a);
+        name_is(s, a, v, k);
+    }
+
+    #[summary("The unit tar reads at a the member with this name, kind and size, and the one after it behind its data")]
+    spec fn read_as(s: &[u8], a: usize, name: &[u8], dir: bool, n: usize) -> bool {
+        match tar::walk(s, a, None, None, None) {
+            Ok(o) => match o { None => false, Some(m) => m.at == a && m.kind == (if dir { 53 } else { 48 }) && m.start == a + 512 && m.end == a + 512 + n && m.next == a + 512 + padded(n) && m.name == None && tar::named(name, s, &m), },
+            Err(e) => false,
+        }
+    }
+
+    #[summary("Octal digits are read back as their number")]
+    proof fn reads(s: &[u8], i: usize, e: usize, n: u64)
+        requires i <= e, e <= s.len(), digits(s, i, e, n), fits(n, e - i),
+        ensures tar::octal(s, i, e, 0) == Some(n),
+        decreases e - i,
+    {
+        if i < e {
+            assert(forall|j: usize| i <= j && j < e - 1 ==> #[trigger] s[j] == digit(n / 8, e - 1 - 1 - j));
+            reads(s, i, e - 1, n / 8);
+            assert(s[e - 1] == digit(n, 0));
+            octal_more(s, i, e - 1, 0, n / 8);
+        }
+    }
+
+    #[summary("The unit tar reads the items of v from k on, one after the other from a on, with their data, and then the end")]
+    spec fn reads_from(s: &[u8], a: usize, v: &[Item], k: usize) -> bool
+        decreases v.len() - k,
+    {
+        if k >= v.len() {
+            tar::walk(s, a, None, None, None) == Ok(None)
+        } else {
+            read_as(s, a, v[k].name.as_slice(), v[k].dir, weight(&v[k])) && held(s, a + 512, &v[k]) && reads_from(s, a + 512 + padded(weight(&v[k])), v, k + 1)
+        }
+    }
+
+    #[summary("A name that a header holds: 1 to 100 bytes, none of them 0")]
+    spec fn short(name: &[u8]) -> bool {
+        0 < name.len() && name.len() <= 100 && (forall|j: usize| j < name.len() ==> #[trigger] name[j] != 0)
+    }
+
+    #[summary("The bytes of a header that stand alone")]
+    spec fn single(s: &[u8], a: usize, dir: bool) -> bool {
+        s[a + 107] == 0 && s[a + 115] == 0 && s[a + 123] == 0 && s[a + 135] == 0 && s[a + 147] == 0 && s[a + 156] == (if dir { 53 } else { 48 }) && marked(s, a + 257)
+    }
+
+    #[uses(kept, marked, single)]
+    proof fn single_still(s: &[u8], t: &[u8], a: usize, dir: bool)
+        requires a + 512 <= s.len(), kept(s, t, a + 512), single(s, a, dir),
+        ensures single(t, a, dir),
+    {}
+
+    proof fn size_fits(n: u64)
+        requires n < 8589934592,
+        ensures fits(n, 11),
+    {}
+
+    spec fn stands(s: &[u8], v: &[Item], k: usize) -> bool {
+        0 <= place(v, k) && place(v, k) <= s.len() && laid(s, place(v, k), &v[k])
+    }
+
+    #[summary("An item that stands in s stands in every t that begins like s up to its end")]
+    #[uses(held, kept, laid)]
+    proof fn still(s: &[u8], t: &[u8], a: usize, v: &[Item], k: usize)
+        requires k < v.len(), laid(s, a, &v[k]), kept(s, t, a + 512 + padded(weight(&v[k]))),
+        ensures laid(t, a, &v[k]),
+    {
+        kept_less(s, t, a + 512, a + 512 + padded(weight(&v[k])));
+        header_still(s, t, a, v, k, weight(&v[k]));
+    }
+
+    #[uses(laid_to, place)]
+    proof fn still_to(s: &[u8], t: &[u8], v: &[Item], k: usize)
+        requires k <= v.len(), laid_to(s, v, k), kept(s, t, place(v, k)),
+        ensures laid_to(t, v, k),
+        decreases k,
+    {
+        if k > 0 {
+            kept_less(s, t, place(v, k - 1), place(v, k));
+            still_to(s, t, v, k - 1);
+            still(s, t, place(v, k - 1), v, k - 1);
+        }
+    }
+
+    proof fn sum_fits(n: u64)
+        requires n < 2097152,
+        ensures fits(n, 7),
+    {}
+
+    #[summary("The checksum of a header is read back")]
+    #[uses(alike, summed)]
+    proof fn sum_is(s: &[u8], a: usize)
+        requires a + 512 <= s.len(), summed(s, a),
+        ensures tar::field(s, a + 148, 8) == Some(tar::sum(s, a, 512)),
+    {
+        sum_same(s, a, s, a, 512);
+        sum_fits(tar::sum(s, a, 512));
+        field_is(s, a + 148, 8, 7, tar::sum(s, a, 512));
+    }
+
+    #[summary("The sum of a header depends on its bytes alone, without the eight of the checksum")]
+    proof fn sum_same(s: &[u8], a: usize, t: &[u8], b: usize, k: usize)
+        requires k <= 512, a + k <= s.len(), b + k <= t.len(), alike(s, a, t, b, k),
+        ensures tar::sum(s, a, k) == tar::sum(t, b, k), 0 <= tar::sum(s, a, k), tar::sum(s, a, k) <= 255 * k,
+        decreases k,
+    {
+        if k > 0 {
+            sum_same(s, a, t, b, k - 1);
+        }
+    }
+
+    #[uses(alike, kept)]
+    proof fn sum_still(s: &[u8], t: &[u8], a: usize)
+        requires a + 512 <= s.len(), kept(s, t, a + 512),
+        ensures tar::sum(s, a, 512) == tar::sum(t, a, 512), 0 <= tar::sum(s, a, 512), tar::sum(s, a, 512) <= 130560,
+    {
+        sum_same(s, a, t, a, 512);
+    }
+
+    #[summary("The header at a holds its checksum: seven digits and a 0")]
+    spec fn summed(s: &[u8], a: usize) -> bool {
+        digits(s, a + 148, a + 155, tar::sum(s, a, 512)) && s[a + 155] == 0
+    }
+
+    #[uses(kept, summed)]
+    proof fn summed_still(s: &[u8], t: &[u8], a: usize)
+        requires a + 512 <= s.len(), kept(s, t, a + 512), summed(s, a),
+        ensures summed(t, a),
+    {
+        sum_still(s, t, a);
+        digits_still(s, t, a + 148, a + 155, tar::sum(s, a, 512), a + 512);
+    }
+
+    #[summary("The bytes from i to e are digits from 0 to 7")]
+    spec fn textual(s: &[u8], i: usize, e: usize) -> bool {
+        forall|j: usize| i <= j && j < e ==> 48 <= #[trigger] s[j] && s[j] <= 55
+    }
+
+    #[summary("The sum of the header at a, as its checksum counts it")]
+    #[effects(pure)]
+    fn total(s: &[u8], a: usize) -> (r: u64)
+        requires a + 512 <= s.len(),
+        ensures r == tar::sum(s, a, 512),
+    {
+        let n: usize = 512;
+        let mut t: u64 = 0;
+        for k in 0..n
+            invariant a + 512 <= s.len(), t == tar::sum(s, a, k), t <= 255 * k,
+        {
+            if 148 <= k && k < 156 {
+                t = t + 32;
+            } else {
+                t = t + s[a + k] as u64;
+            }
+        }
+        t
+    }
+
+    proof fn unfit(v: &[Item], k: usize, n: usize)
+        requires k < n, n <= v.len(), !fit(&v[k]),
+        ensures !all_fit(v, n),
+        decreases n,
+    {
+        if k < n - 1 {
+            unfit(v, k, n - 1);
+        }
+    }
+
+    #[summary("Every one of the first k items stands in s")]
+    spec fn up_to(s: &[u8], v: &[Item], k: usize) -> bool {
+        forall|j: usize| j < k ==> #[trigger] stands(s, v, j)
+    }
+
+    #[summary("The data of an item: none for a directory")]
+    spec fn weight(m: &Item) -> usize {
+        if m.dir {
+            0
+        } else {
+            m.data.len()
+        }
+    }
+
+    #[summary("The bytes from i to z are not b")]
+    spec fn without(s: &[u8], i: usize, z: usize, b: u8) -> bool {
+        forall|j: usize| i <= j && j < z ==> #[trigger] s[j] != b
+    }
+}
