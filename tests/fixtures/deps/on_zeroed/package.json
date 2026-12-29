@@ -1,0 +1,17 @@
+{
+  "name": "on_zeroed",
+  "version": "0.1.0",
+  "summary": "A fixture of gotgan",
+  "units": [
+    "on_zeroed"
+  ],
+  "deps": {
+    "std": [],
+    "packages": {
+      "zeroed": {
+        "path": "../zeroed",
+        "version": "*"
+      }
+    }
+  }
+}

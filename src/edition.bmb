@@ -1,0 +1,56 @@
+#[summary("Whether the version a package has meets the requirement a dependent states, on the package semver")]
+mod edition {
+    #[summary("What came of comparing a version with a requirement, with what was read of both: the version meets it, it does not, or the version is not one that can be read (unread, with the error)")]
+    enum Met { No(semver::VersionReq, semver::Version), Unread(semver::Error), Yes(semver::VersionReq, semver::Version) }
+
+    #[summary("Whether s is a version requirement")]
+    #[effects(alloc)]
+    #[uses(readable, semver::read_req)]
+    fn is_readable(s: &str) -> (r: bool)
+        ensures r == readable(s),
+    {
+        match semver::parse_req(s.as_bytes()) {
+            Ok(q) => true,
+            Err(e) => false,
+        }
+    }
+
+    #[summary("Compares the version have with the requirement want, a readable one")]
+    #[effects(alloc)]
+    #[uses(judged, readable, semver::read_req, semver::read_version)]
+    fn judge(want: &str, have: &str) -> (r: Met)
+        requires readable(want),
+        ensures judged(want, have, r),
+    {
+        let q: semver::VersionReq = match semver::parse_req(want.as_bytes()) {
+            Ok(q) => q,
+            Err(e) => { return Met::Unread(e); },
+        };
+        let v: semver::Version = match semver::parse_version(have.as_bytes()) {
+            Ok(v) => v,
+            Err(e) => { return Met::Unread(e); },
+        };
+        if semver::req_matches(&q, &v) {
+            Met::Yes(q, v)
+        } else {
+            Met::No(q, v)
+        }
+    }
+
+    #[summary("r says of the version have and the requirement want what holds: the requirement and the version in it are the ones the two texts say, and the version matches exactly when r is Yes")]
+    spec fn judged(want: &str, have: &str, r: Met) -> bool {
+        match r {
+            Met::No(q, v) => semver::read_req(want.as_bytes(), Ok(q)) && semver::read_version(have.as_bytes(), semver::version_from(have.as_bytes()), Ok(v)) && !semver::matches_req(q.comparators.as_slice(), &v),
+            Met::Unread(e) => semver::version_from(have.as_bytes()) == Err(e),
+            Met::Yes(q, v) => semver::read_req(want.as_bytes(), Ok(q)) && semver::read_version(have.as_bytes(), semver::version_from(have.as_bytes()), Ok(v)) && semver::matches_req(q.comparators.as_slice(), &v),
+        }
+    }
+
+    #[summary("s is a version requirement as Cargo writes them")]
+    spec fn readable(s: &str) -> bool {
+        match semver::requirement(s.as_bytes()) {
+            Ok(n) => true,
+            Err(e) => false,
+        }
+    }
+}

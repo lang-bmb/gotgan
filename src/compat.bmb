@@ -111,6 +111,15 @@ mod compat {
         text::put_str(&mut r, "package", p.name.as_str());
         text::put_str(&mut r, "old", p.version.as_str());
         text::put_str(&mut r, "new", q.version.as_str());
+        let mut in_range: bool = false;
+        if edition::is_readable(p.version.as_str()) {
+            in_range = match edition::judge(p.version.as_str(), q.version.as_str()) {
+                edition::Met::No(a, b) => false,
+                edition::Met::Unread(e) => false,
+                edition::Met::Yes(a, b) => true,
+            };
+        }
+        text::put_bool(&mut r, "in_range", in_range);
         if !checks(was, fo.as_slice()) || !checks(now, fnow.as_slice()) {
             text::put_bool(&mut r, "checked", false);
             text::put_bool(&mut r, "ok", false);

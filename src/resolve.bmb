@@ -2,7 +2,7 @@
 mod resolve {
     #[summary("A package of the closure: its name, its directory (lexically normal), its units, the names of the packages it depends on with their directories, and its standard library units")]
     #[invariant(node_sound)]
-    struct Node { name: String, dir: String, units: Vec<String>, deps: Vec<String>, dep_dirs: Vec<String>, std: Vec<String> }
+    struct Node { name: String, dir: String, units: Vec<String>, deps: Vec<String>, dep_dirs: Vec<String>, wants: Vec<String>, version: String, std: Vec<String> }
 
     #[summary("Adds the edge a -> b between two of n nodes")]
     #[effects(alloc)]
@@ -59,6 +59,7 @@ mod resolve {
             None => {},
             Some(k) => { fail(text::cat5("the dependencies have a cycle through `", names[from[k]].as_str(), "` and `", names[to[k]].as_str(), "`").as_str()); },
         }
+        versions(nodes.as_slice(), names.as_slice());
         let mut all: Vec<String> = Vec::new();
         let mut owner: Vec<usize> = Vec::new();
         for v in 0..nodes.len()
@@ -187,11 +188,11 @@ mod resolve {
         {
             dirs.push(join(dir, p.dep_paths[k].as_str()));
         }
-        Node { name: p.name.clone(), dir: String::from(dir), units: p.units.clone(), deps: p.dep_names.clone(), dep_dirs: dirs, std: p.std.clone() }
+        Node { name: p.name.clone(), dir: String::from(dir), units: p.units.clone(), deps: p.dep_names.clone(), dep_dirs: dirs, wants: p.dep_wants.clone(), version: p.version.clone(), std: p.std.clone() }
     }
 
     spec fn node_sound(n: &Node) -> bool {
-        n.deps.len() == n.dep_dirs.len()
+        n.deps.len() == n.dep_dirs.len() && n.deps.len() == n.wants.len() && decl::wants_ok(n.wants.as_slice())
     }
 
     #[summary("The path p with its empty and . components dropped and each .. taking away the component before it, lexically (symbolic links are not followed); . for an empty relative result")]
@@ -286,6 +287,26 @@ mod resolve {
         match r {
             None => decl::distinct(v),
             Some(j) => j < v.len(),
+        }
+    }
+
+    #[summary("Ends gotgan unless every package of nodes, named names, has a version that meets the requirement each package that depends on it states")]
+    #[effects(alloc, io)]
+    #[uses(decl::placed, decl::wants_ok, node_sound)]
+    fn versions(nodes: &[Node], names: &[String]) -> ()
+        requires nodes.len() == names.len(),
+    {
+        for i in 0..nodes.len() {
+            for k in 0..nodes[i].wants.len()
+                invariant i < nodes.len(), nodes.len() == names.len(),
+            {
+                if nodes[i].wants[k].len() > 0 {
+                    match decl::position(names, nodes[i].deps[k].as_str()) {
+                        None => {},
+                        Some(j) => { let what: String = text::cat5("`", nodes[i].name.as_str(), "` asks for `", names[j].as_str(), text::cat5("` ", nodes[i].wants[k].as_str(), ", and the package in ", nodes[j].dir.as_str(), text::cat2(" is ", nodes[j].version.as_str()).as_str()).as_str()); match edition::judge(nodes[i].wants[k].as_str(), nodes[j].version.as_str()) { edition::Met::No(q, v) => fail(what.as_str()), edition::Met::Unread(e) => fail(text::cat2(what.as_str(), ", which cannot be read as a semantic version").as_str()), edition::Met::Yes(q, v) => {}, } },
+                    }
+                }
+            }
         }
     }
 }

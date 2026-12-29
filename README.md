@@ -2,7 +2,7 @@
 
 The package manager of the BMB language. `gotgan` is to `bmb` what `cargo` is to `rustc`: the compiler works on files and workspaces, and `gotgan` works on packages. It reads a package's declaration (`package.json`), finds the package's files, and runs the compiler on them to check, prove, test and build the package. `gotgan` is itself written in BMB, and it is a package: it checks and proves itself.
 
-**Status.** For now gotgan is working material for the language's own development and measurement. It is not yet declared usable by others, and its commands and declaration format will change. There is no registry and no fetching: a package may depend on other packages only by the path of their directory, with no version selection, and on the standard library units that the compiler carries.
+**Status.** For now gotgan is working material for the language's own development and measurement. It is not yet declared usable by others, and its commands and declaration format will change. There is no registry and no fetching: a package may depend on other packages only by the path of their directory (a version requirement is checked against what is there, never used to choose), and on the standard library units that the compiler carries.
 
 ## A package
 
@@ -25,7 +25,7 @@ The package manager of the BMB language. `gotgan` is to `bmb` what `cargo` is to
 | `summary` | yes | text: what the package is, in one sentence |
 | `licence` | no | text: the licence of the package |
 | `units` | yes | a non-empty array of distinct unit names. Each is a name as above that is not a reserved word of the language and not `std`; unit `u` is the file `src/u.bmb`. In a package without `bin` (a library) every unit must be named after the package: `NAME` or `NAME_...` (see Dependencies) |
-| `deps` | no | an object with the members `std` and `packages`, both optional. `std`: an array of distinct units of the standard library (`base64`, `bytes`, `collections`, `crc32`, `intern`, `json`, `num`, `sha256`, `slice`, `str`, `utf8`). `packages`: an object mapping the name of each package depended on (a name as above, not the package's own) to an object with the one member `path`, the non-empty path of that package's directory, relative to this package's directory (or absolute). What both must list is checked by `gotgan verify` (see Dependencies). Any other member of `deps` or of a dependency is an error |
+| `deps` | no | an object with the members `std` and `packages`, both optional. `std`: an array of distinct units of the standard library (`base64`, `bytes`, `collections`, `crc32`, `intern`, `json`, `num`, `sha256`, `slice`, `str`, `utf8`). `packages`: an object mapping the name of each package depended on (a name as above, not the package's own) to an object with the member `path`, the non-empty path of that package's directory, relative to this package's directory (or absolute), and optionally `version`, the version requirement the package there must meet, written and read as Cargo's (`"1.2"` is `^1.2`; `"=1.2.3"`, `">=1.2, <2"`). What both must list is checked by `gotgan verify` (see Dependencies). Any other member of `deps` or of a dependency is an error |
 | `origin` | no | an object describing where a ported package comes from (crate, version, repository, commit, licence). It is kept as written and not read |
 | `bin` | no | an object with at most one member: the name of the package's executable (a name as above) and its entry unit, the unit of `units` that holds its `fn main`. At most one, because the compiler reads the units of a package as one program, and a program has one `fn main` (E0702). A package with `bin` cannot be a dependency |
 | `tests` | no | an array of test suites, each an object with exactly the members `units`, `cases` and `format` (below) |
@@ -38,7 +38,7 @@ A test suite:
 | `cases` | a non-empty array of distinct file names in `tests/` (1 to 64 bytes of ASCII letters, digits, `_`, `-` and `.`, the first not a dot) |
 | `format` | `"args|stdin|stdout"`, the one case format so far |
 
-What a valid declaration is, is stated in the source as the type invariant of `decl::Package` (`spec fn valid` in `src/decl.bmb`), and `decl::parse` is proved to give only values of that type, so what the two tables say about the name, the version, the units and the naming rule of a library, the standard library units, the packages depended on (distinct names, none the package itself, non-empty paths), the executable and the test suites is proved to hold of every declaration gotgan accepts. The kinds of `licence` and `origin` are checked but not part of that statement, and what `deps` must list is checked by `gotgan verify`.
+What a valid declaration is, is stated in the source as the type invariant of `decl::Package` (`spec fn valid` in `src/decl.bmb`), and `decl::parse` is proved to give only values of that type, so what the two tables say about the name, the version, the units and the naming rule of a library, the standard library units, the packages depended on (distinct names, none the package itself, non-empty paths, requirements that can be read), the executable and the test suites is proved to hold of every declaration gotgan accepts. The kinds of `licence` and `origin` are checked but not part of that statement, and what `deps` must list is checked by `gotgan verify`.
 
 ### The case format `args|stdin|stdout`
 
@@ -80,7 +80,7 @@ The package is the directory `DIR` (default: the current directory). Every comma
 
 ### Editions
 
-The `version` in a declaration is a label; whether a new edition may replace an old one is judged by the contracts. `gotgan compat OLD NEW` compares the definitions of the package's own units, and only those. It answers; it changes no version and stops no other command. It compares contracts and does not prove either edition: run `gotgan verify` on both.
+The `version` in a declaration is what its author says; whether a new edition may replace an old one is judged by the contracts. `gotgan compat OLD NEW` compares the definitions of the package's own units, and only those. It answers; it changes no version and stops no other command. It compares contracts and does not prove either edition: run `gotgan verify` on both.
 
 A dependent can name everything in a library's units, so every definition of the old edition must be in the new one at the same path. A row for each definition that is not the same gives `def`, `kind`, `verdict`, `compatible` and, for a difference, `why`:
 
@@ -97,7 +97,7 @@ A dependent can name everything in a library's units, so every definition of the
 
 Contracts are compared by `bmb weaken --readers` with no predicate revealed, so the answer holds for a dependent whatever its `#[uses]` lists: a contract rewritten with a predicate that means the same but that a caller sees by name only is `weakened`. **What is not decided is not called compatible.** The compiler does not decide a changed contract when the solver reaches its limit, or when the old contract cannot be stated beside the new edition (the compiler's documentation of `bmb weaken` lists when).
 
-The last row gives `old` and `new` (the versions), `checked` (whether both editions pass `bmb check`; when one does not, its diagnostics come first and nothing is compared), `defs` (the definitions of the old edition), the count of each verdict, `deps_changed` (the packages of the two closures whose sources differ; they are not compared, so run `gotgan compat` on each) and `ok`. The exit code is 0 when every definition is the same, compatible or added, 1 when not, and 2 when `OLD` and `NEW` are not two editions of one library: declarations that cannot be read, different names, or executables, which no package depends on. While it runs it writes in `NEW/target/gotgan`.
+The last row gives `old` and `new` (the versions), `in_range` (whether the new version meets the requirement written as the old one, as a dependent states by default: with `ok` false it means that the version must rise further, since such a dependent would take the new edition and may not prove), `checked` (whether both editions pass `bmb check`; when one does not, its diagnostics come first and nothing is compared), `defs` (the definitions of the old edition), the count of each verdict, `deps_changed` (the packages of the two closures whose sources differ; they are not compared, so run `gotgan compat` on each) and `ok`. The exit code is 0 when every definition is the same, compatible or added, 1 when not, and 2 when `OLD` and `NEW` are not two editions of one library: declarations that cannot be read, different names, or executables, which no package depends on. While it runs it writes in `NEW/target/gotgan`.
 
 One thing it does not see: a method or a trait that is added can change what `x.f()` means in a dependent that has a trait of its own with an `f` for that type.
 
@@ -115,7 +115,7 @@ A package calls another package's functions by their unit paths (`hex::encode(..
   "deps": {
     "std": ["num"],
     "packages": {
-      "hex": { "path": "../hex" }
+      "hex": { "path": "../hex", "version": "0.1" }
     }
   },
 ```
@@ -124,6 +124,7 @@ No compiler support is involved: gotgan reads the declaration at each path, foll
 
 - a declaration in the closure that cannot be read or is not valid, or that is not named as the dependency that points at it;
 - a dependency with `bin`: a package with an executable cannot be a dependency;
+- a package whose version does not meet the requirement of some package of the closure that depends on it (`edition::judge`, on the package `semver`, is proved to say yes only when the version text and the requirement text, as `semver` reads them, match, and no only when they do not), or is not a semantic version where a requirement is stated;
 - a cycle of dependencies (found over the graph that has been read; `resolve::order` is proved to return, when it finds no cycle, a ranking under which every dependency edge goes down, which is a certificate that there is none);
 - the same package reached at two different directories. Directories are compared after a lexical normalization (empty and `.` components dropped, `..` taking away the component before it), so `../twice` and `./../twice/` from the same directory are the same, but a symbolic link is not followed: there is no call in the system interface that gives the canonical path or the current directory;
 - a unit name in two packages of the closure (`resolve::first_repeat`, proved to return none only when the names are distinct).
@@ -141,7 +142,7 @@ Each mismatch is a failure of `gotgan verify` (exit code 1), named on standard e
 
 ## Building and checking gotgan
 
-gotgan is a package (`package.json` here, units in `src/`, the executable `gotgan` with the entry unit `main`). It depends on one official package, `strsim`, of which `packages/strsim` is an unchanged copy (nothing fetches packages yet). To build it the first time:
+gotgan is a package (`package.json` here, units in `src/`, the executable `gotgan` with the entry unit `main`). It depends on two official packages, `semver` and `strsim`, of which `packages/` holds unchanged copies (nothing fetches packages yet). To build it the first time:
 
 ```
 bmb build src/*.bmb packages/*/src/*.bmb -o gotgan

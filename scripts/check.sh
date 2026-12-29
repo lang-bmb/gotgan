@@ -13,7 +13,8 @@
 #      and a diamond (verify), and the failures: a cycle, a missing path, a
 #      library unit not named after its package, a dependency with
 #      executables, a unit name in two packages, the same package at two
-#      directories (2); a package used but not declared, a declared package
+#      directories, a version that does not meet what a package of the
+#      closure asks for or cannot be read, an unreadable requirement (2); a package used but not declared, a declared package
 #      not used, an escape hatch in a dependency (verify, 1); a call to a
 #      package outside the closure, and to a unit by a misspelt name, which
 #      the message corrects (check, 1);
@@ -167,6 +168,11 @@ expect 1 '`twice` is not a unit of this package or of a package in its deps.pack
 expect 1 '"code":"E0304"' --package "$deps/undeclared" verify
 expect 1 'deps.packages\); the nearest unit is `twice`' --package "$deps/misspelt" check
 
+expect 2 '`newer` asks for `twice` 0.2, and the package in .*/twice is 0.1.0$' --package "$deps/newer" check
+expect 2 '`newer` asks for `twice` 0.2, and the package in .*/twice is 0.1.0$' --package "$deps/newer_deep" verify
+expect 2 'zeroed is 00.1.0, which cannot be read as a semantic version' --package "$deps/on_zeroed" check
+expect 2 'the `version` `0.1.x.y` is not a version requirement' --package "$deps/bad_want" check
+
 # 5. A new package.
 (cd "$work" && "$gotgan" new demo > "$work/new.out" 2>&1) || {
     echo "FAIL gotgan new demo" >&2
@@ -301,6 +307,12 @@ judged 1 '"def":"<span::Span as span::Sized>::size","kind":"trait fn","verdict":
 judged 1 '"def":"<span::Span as span::Mark>","kind":"impl","verdict":"removed"' impl '/impl Mark for Span/d'
 judged 1 '"kind":"fn","verdict":"changed",.*"why":"it was a fn and is a proof fn"' kind 's/fn name(x: u64) -> u64 {/proof fn name(x: u64) {}/' '/^    #\[effects(alloc)\]$/d' '/proof fn name/,/^    }$/{/^        x$/d;/^    }$/d}'
 judged 1 '"checked":false,"ok":false' broken 's/^        7$/        true/'
+# The version beside the verdict: a break that a dependent on the old version
+# would take, and one that it would not.
+expect 1 '"old":"0.1.0","new":"0.1.0","in_range":true,.*"ok":false' compat "$work/ed/base/span" "$work/ed/removed/span"
+edition span bumped 's/fn name(/fn title(/'
+sed -i 's/"version": "0.1.0"/"version": "0.2.0"/' "$work/ed/bumped/span/package.json"
+expect 1 '"old":"0.1.0","new":"0.2.0","in_range":false,.*"ok":false' compat "$work/ed/base/span" "$work/ed/bumped/span"
 # The refusals are not idle: reader fails with these.
 for name in requires ensures lemma signature effects bound const removed; do
     expect 1 '"code":"E' --package "$work/ed/$name/reader" --no-cache verify

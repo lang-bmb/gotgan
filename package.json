@@ -3,11 +3,12 @@
   "version": "0.1.0",
   "summary": "The package manager of BMB: reads a package's declaration and checks, proves, tests and builds the package with the compiler",
   "licence": "MIT",
-  "units": ["cases", "commands", "compat", "decl", "format", "main", "nearest", "resolve", "skeleton", "text", "tool"],
+  "units": ["cases", "commands", "compat", "decl", "edition", "format", "main", "nearest", "resolve", "skeleton", "text", "tool"],
   "deps": {
     "std": ["bytes", "json", "num", "str", "utf8"],
     "packages": {
-      "strsim": { "path": "packages/strsim" }
+      "semver": { "path": "packages/semver", "version": "0.1" },
+      "strsim": { "path": "packages/strsim", "version": "0.1" }
     }
   },
   "bin": {

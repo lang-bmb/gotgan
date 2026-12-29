@@ -1,0 +1,17 @@
+{
+  "name": "newer",
+  "version": "0.1.0",
+  "summary": "A fixture of gotgan",
+  "units": [
+    "newer"
+  ],
+  "deps": {
+    "std": [],
+    "packages": {
+      "twice": {
+        "path": "../twice",
+        "version": "0.2"
+      }
+    }
+  }
+}

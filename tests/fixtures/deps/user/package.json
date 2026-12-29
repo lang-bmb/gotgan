@@ -10,7 +10,8 @@
     "std": [],
     "packages": {
       "twice": {
-        "path": "../twice"
+        "path": "../twice",
+        "version": "0.1"
       }
     }
   },

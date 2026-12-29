@@ -1,0 +1,17 @@
+{
+  "name": "newer_deep",
+  "version": "0.1.0",
+  "summary": "A fixture of gotgan",
+  "units": [
+    "newer_deep"
+  ],
+  "deps": {
+    "std": [],
+    "packages": {
+      "newer": {
+        "path": "../newer",
+        "version": "0.1"
+      }
+    }
+  }
+}
