@@ -1,0 +1,116 @@
+#[summary("Reads an archive (pieces with a space between them: bytes in hexadecimal, or zN for N bytes of 0) and prints a line for each member: its kind, where its data begins and ends, its name and the name it links to in hexadecimal (- for none), and whether the name stays inside a directory; then end, or the error")]
+mod driver {
+    #[effects(pure)]
+    fn digit(c: u8) -> (r: u8)
+        ensures r < 16,
+    {
+        if 48 <= c && c <= 57 {
+            c - 48
+        } else if 97 <= c && c <= 102 {
+            c - 87
+        } else {
+            0
+        }
+    }
+
+    #[effects(alloc, io, nondet)]
+    fn main() -> () {
+        let mut x: Vec<u8> = Vec::new();
+        match std::io::read_to_end(&mut x) {
+            Ok(n) => {},
+            Err(e) => { std::process::exit(2); },
+        }
+        let v: Vec<u8> = unpack(x.as_slice());
+        let mut out: String = String::new();
+        let mut at: usize = 0;
+        while at <= v.len()
+            decreases v.len() + 1 - at,
+        {
+            match tar::entry(v.as_slice(), at) {
+                Ok(o) => match o { None => { out.push_str("end"); print_str(out.as_str()); return; }, Some(m) => { show(&mut out, v.as_slice(), &m); at = m.next; }, },
+                Err(why) => { match why { tar::Error::Alone => out.push_str("Alone"), tar::Error::Between => out.push_str("Between"), tar::Error::Block => out.push_str("Block"), tar::Error::Checksum => out.push_str("Checksum"), tar::Error::Number => out.push_str("Number"), tar::Error::Sparse => out.push_str("Sparse"), tar::Error::Truncated => out.push_str("Truncated"), tar::Error::Twice => out.push_str("Twice"), } print_str(out.as_str()); return; },
+            }
+        }
+        out.push_str("Truncated");
+        print_str(out.as_str());
+    }
+
+    #[effects(pure)]
+    fn nibble(d: u8) -> u8
+        requires d < 16,
+    {
+        if d < 10 {
+            48 + d
+        } else {
+            87 + d
+        }
+    }
+
+    #[effects(alloc)]
+    fn put_hex(out: &mut String, v: &[u8]) -> () {
+        let mut t: Vec<u8> = Vec::new();
+        for k in 0..v.len() {
+            t.push(nibble(v[k] / 16));
+            t.push(nibble(v[k] % 16));
+        }
+        match String::from_utf8(t) {
+            Ok(h) => out.push_str(h.as_str()),
+            Err(e) => out.push_str("?"),
+        }
+    }
+
+    #[effects(alloc)]
+    fn show(out: &mut String, s: &[u8], m: &tar::Entry) -> ()
+        requires tar::within(s, m),
+    {
+        std::num::push_u64(out, m.kind as u64);
+        out.push_str(" ");
+        std::num::push_u64(out, m.start as u64);
+        out.push_str(" ");
+        std::num::push_u64(out, m.end as u64);
+        out.push_str(" ");
+        let name: Vec<u8> = tar::path(s, m);
+        put_hex(out, name.as_slice());
+        out.push_str(" ");
+        match tar::link_name(s, m) {
+            None => out.push_str("-"),
+            Some(l) => put_hex(out, l.as_slice()),
+        }
+        if tar::is_inside(name.as_slice()) {
+            out.push_str(" in\n");
+        } else {
+            out.push_str(" out\n");
+        }
+    }
+
+    #[effects(alloc)]
+    fn unpack(x: &[u8]) -> Vec<u8> {
+        let mut v: Vec<u8> = Vec::new();
+        let mut i: usize = 0;
+        while i < x.len()
+            decreases x.len() - i,
+        {
+            if x[i] == 122 {
+                let from: usize = i;
+                i = i + 1;
+                let mut n: usize = 0;
+                while i < x.len() && 48 <= x[i] && x[i] <= 57 && n < 100000
+                    invariant n < 1000000, from < i,
+                    decreases x.len() - i,
+                {
+                    n = n * 10 + (x[i] - 48) as usize;
+                    i = i + 1;
+                }
+                for k in 0..n {
+                    v.push(0);
+                }
+            } else if x[i] == 32 || x.len() - i < 2 {
+                i = i + 1;
+            } else {
+                v.push(digit(x[i]) * 16 + digit(x[i + 1]));
+                i = i + 2;
+            }
+        }
+        v
+    }
+}

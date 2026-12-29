@@ -36,7 +36,12 @@
 #      constants, spec fns and trait functions; then a changed dependency,
 #      function values, and what is not two editions of one library (2). A
 #      package that rests on every part of span must prove with each edition
-#      called compatible.
+#      called compatible;
+#  10. `gotgan unpack` on archives made here with tar and gzip: a good one comes
+#      out as it went in; a name that leads out, an absolute name, a symbolic
+#      and a hard link, a cut, a changed and a longer archive, a file that is
+#      no archive and a directory that exists are refused (2), and none of
+#      them leaves anything behind.
 # It runs on copies of this repository's files, so that every cache starts
 # empty; gotgan itself is proved with --no-cache.
 # Every line gotgan writes on standard output must be a JSON object. The
@@ -336,6 +341,55 @@ expect 1 '"def":"user::apply","kind":"fn","verdict":"changed"' compat "$work/ed/
 expect 2 'is the package `span` and .* is `user`' compat "$work/ed/base/span" "$work/ed/base/user"
 expect 2 'has executables' compat "$deps/user" "$deps/user"
 expect 2 'cannot read .*/package.json' compat "$work/ed/base/span" "$work/ed"
+
+# 10. Unpacking an archive.
+u="$work/unpack"
+long=$(printf 'n%.0s' {1..120})
+mkdir -p "$u/in/a-1.0/src/$long"
+printf 'one\n' > "$u/in/a-1.0/one.txt"
+: > "$u/in/a-1.0/empty"
+head -c 100000 "$work/copy/src/compat.bmb" > "$u/in/a-1.0/src/$long/big"
+ln -s /tmp "$u/in/link"
+ln "$u/in/a-1.0/one.txt" "$u/in/a-1.0/two.txt"
+pack() { # NAME TAR-ARGS...
+    local n=$1
+    shift
+    tar -C "$u/in" "$@" -cf - 2> /dev/null | gzip -n > "$u/$n.tgz"
+}
+refused() { # PATTERN NAME
+    expect 2 "$1" unpack "$u/$2.tgz" "$u/out-$2"
+    if [ -e "$u/out-$2" ]; then
+        echo "FAIL gotgan unpack $2: something was written" >&2
+        failed=1
+    fi
+}
+pack good --exclude two.txt a-1.0
+expect 0 '"files":3' unpack "$u/good.tgz" "$u/out-good"
+rm "$u/in/a-1.0/two.txt"
+if ! diff -r "$u/in/a-1.0" "$u/out-good/a-1.0" >&2; then
+    echo "FAIL gotgan unpack: not what went in" >&2
+    failed=1
+fi
+expect 2 'it exists already' unpack "$u/good.tgz" "$u/out-good"
+ln "$u/in/a-1.0/one.txt" "$u/in/a-1.0/two.txt"
+pack hard a-1.0
+refused '(one|two).txt. is neither a file nor a directory' hard
+pack soft a-1.0/empty link
+refused 'link. is neither a file nor a directory' soft
+pack up -P --transform 's,^a-1.0/one.txt,a/../../one.txt,' a-1.0/empty a-1.0/one.txt
+refused 'does not stay inside' up
+pack root -P --transform "s,^a-1.0/one.txt,$u/out-abs," a-1.0/one.txt
+refused 'does not stay inside' root
+head -c 300 "$u/good.tgz" > "$u/cut.tgz"
+refused 'cut off' cut
+{ cat "$u/good.tgz"; echo; } > "$u/more.tgz"
+refused 'something follows' more
+{ head -c -8 "$u/good.tgz"; printf 'abcdefgh'; } > "$u/changed.tgz"
+refused 'checksum is wrong' changed
+echo 'not an archive' > "$u/plain.tgz"
+refused 'not gzip data' plain
+expect 2 'No such file' unpack "$u/none.tgz" "$u/out-none"
+expect 2 'usage' unpack "$u/good.tgz"
 
 if [ $failed -eq 0 ]; then
     echo "check: ok"

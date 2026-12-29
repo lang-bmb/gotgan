@@ -1,0 +1,1102 @@
+#[summary("inflate_huffman: canonical prefix codes given by the lengths of the codes (RFC 1951 3.2.2): checking the lengths, building the decoding tables and looking a code up, ported from the Rust crate miniz_oxide 0.9.1")]
+mod inflate_huffman {
+    #[summary("The numbers of five bits with the bits in the other order")]
+    const FIVE: [u8; 32] = [0, 16, 8, 24, 4, 20, 12, 28, 2, 18, 10, 26, 6, 22, 14, 30, 1, 17, 9, 25, 5, 21, 13, 29, 3, 19, 11, 27, 7, 23, 15, 31];
+
+    #[summary("The numbers a decoder needs for each length: its first code, the number after its last one, and where its symbols begin")]
+    struct Lanes { first: [u32; 16], end: [u32; 16], off: [u32; 16] }
+
+    #[summary("A sequence of bytes, the last one first")]
+    enum Seq { Nil, Cons(i64, Box<Seq>) }
+
+    #[summary("A code with its decoding tables: for every ten bits the length and the symbol of the code of at most ten bits at their head, and the symbols sorted by their codes for the longer ones")]
+    struct Table { fast: Windows, sorted: Vec<u16>, lanes: Lanes, lens: Vec<u8> }
+
+    #[summary("For every ten bits, the first one lowest, the length (times 512) and the symbol of the code at their head, or 0")]
+    struct Windows { at: [u16; 1024] }
+
+    spec fn at(a: &[u8], i: usize) -> i64 {
+        if i < a.len() {
+            a[i]
+        } else {
+            0
+        }
+    }
+
+    #[summary("No code is longer than one bit")]
+    spec fn brief(c: &Seq, l: i64) -> bool
+        decreases l,
+    {
+        l <= 1 || brief(c, l - 1) && cnt(c, l) == 0
+    }
+
+    #[summary("The decoding tables of a code given by its lengths, or None when they do not make a code")]
+    #[effects(alloc)]
+    fn build(lens: Vec<u8>, whole: bool) -> (r: Option<Table>)
+        requires lens.len() <= 320, short(lens.as_slice()),
+        ensures match r { None => !valid(&seq(lens.as_slice(), lens.len()), whole), Some(t) => good(&t) && valid(&seq(lens.as_slice(), lens.len()), whole) && code(&t) == seq(lens.as_slice(), lens.len()), },
+    {
+        let n: [u32; 16] = count(lens.as_slice());
+        match lanes(&n, lens.as_slice(), whole) {
+            None => None,
+            Some(n2) => { let s: Vec<u16> = sort(&n2, lens.as_slice()); let f: Windows = fill(&n2, s.as_slice(), lens.as_slice()); Some(Table { fast: f, sorted: s, lanes: n2, lens: lens }) },
+        }
+    }
+
+    #[summary("The length of the code at the head of the w bits x (the first bit highest), looked for from l bits on; 0 when there is none")]
+    spec fn clen(c: &Seq, x: u64, w: i64, l: i64) -> i64
+        decreases w + 1 - l,
+    {
+        if l < 1 || l > w {
+            0
+        } else {
+            if inflate_bits::half(x, w - l) < end(c, l) {
+                l
+            } else {
+                clen(c, x, w, l + 1)
+            }
+        }
+    }
+
+    #[summary("How many symbols have a code of l bits")]
+    spec fn cnt(c: &Seq, l: i64) -> i64
+        decreases *c,
+    {
+        match *c {
+            Seq::Nil => 0,
+            Seq::Cons(b, t) => cnt(&*t, l) + (if b == l { 1 } else { 0 }),
+        }
+    }
+
+    #[summary("A longer prefix has no fewer codes of a length")]
+    proof fn cnt_grows(a: &[u8], n: usize, m: usize, l: i64)
+        requires n <= m,
+        ensures cnt(&seq(a, n), l) <= cnt(&seq(a, m), l),
+        decreases m,
+    {
+        if n < m {
+            cnt_grows(a, n, m - 1, l);
+        }
+    }
+
+    proof fn cnt_pos(c: &Seq, l: i64)
+        ensures cnt(c, l) >= 0, cnt(c, l) <= size(c),
+        decreases *c,
+    {
+        match *c {
+            Seq::Nil => {},
+            Seq::Cons(b, t) => { cnt_pos(&*t, l); },
+        }
+    }
+
+    #[summary("The code that a table decodes")]
+    spec fn code(t: &Table) -> Seq {
+        seq(t.lens.as_slice(), t.lens.len())
+    }
+
+    #[effects(pure)]
+    #[uses(at, cnt)]
+    fn count(a: &[u8]) -> (r: [u32; 16])
+        requires a.len() <= 320, short(a),
+        ensures counted(&r, &seq(a, a.len())),
+    {
+        let mut v: [u32; 16] = [0; 16];
+        for i in 0..a.len()
+            invariant counted(&v, &seq(a, i)), forall|l: usize| l < 16 ==> #[trigger] v[l] <= i,
+        {
+            let l: usize = a[i] as usize;
+            v[l] = v[l] + 1;
+        }
+        v
+    }
+
+    #[summary("How many of the first n symbols have a code of each length")]
+    spec fn counted(v: &[u32], c: &Seq) -> bool {
+        v.len() == 16 && (forall|l: usize| l < 16 ==> #[trigger] v[l] == cnt(c, l))
+    }
+
+    #[summary("The number after the last code of l bits")]
+    spec fn end(c: &Seq, l: i64) -> i64 {
+        first(c, l) + cnt(c, l)
+    }
+
+    #[summary("The entry of the code with the number v among those of l bits")]
+    #[effects(pure)]
+    fn entry(t: &Lanes, a: &[u16], c: &[u8], l: usize, v: u32) -> (r: u32)
+        requires c.len() <= 320, a.len() == 320, l >= 1, l <= 15, laned(t, &seq(c, c.len()), 16), sorted(a, &seq(c, c.len()), &seq(c, c.len()), 15), v >= first(&seq(c, c.len()), l), v < end(&seq(c, c.len()), l),
+        ensures r == 512 * l + sel(&seq(c, c.len()), l, v - first(&seq(c, c.len()), l)), r < 8192, r >= 512,
+    {
+        proof {
+            size_seq(c, c.len());
+            sorted_down(a, &seq(c, c.len()), &seq(c, c.len()), l, 15);
+            lane_at(a, off(&seq(c, c.len()), l), &seq(c, c.len()), l, cnt(&seq(c, c.len()), l), v - first(&seq(c, c.len()), l));
+            sel_small(&seq(c, c.len()), l, v - first(&seq(c, c.len()), l));
+            off_pos(&seq(c, c.len()), l);
+            off_apart(&seq(c, c.len()), l, 16);
+            off_sum(&seq(c, c.len()), 16);
+        }
+        let i: u32 = t.off[l] + (v - t.first[l]);
+        512 * l as u32 + a[i as usize] as u32
+    }
+
+    #[summary("The table of the first ten bits")]
+    #[effects(pure)]
+    fn fill(t: &Lanes, s: &[u16], c: &[u8]) -> (r: Windows)
+        requires c.len() <= 320, s.len() == 320, laned(t, &seq(c, c.len()), 16), sorted(s, &seq(c, c.len()), &seq(c, c.len()), 15),
+        ensures filled(&r, &seq(c, c.len()), 1024),
+    {
+        let mut a: Windows = Windows { at: [0; 1024] };
+        let mut l: usize = 1;
+        let mut x: u64 = 0;
+        while x < 1024
+            invariant x <= 1024, filled(&a, &seq(c, c.len()), x), l >= 1, l <= 11, over(&seq(c, c.len()), x, l),
+            decreases 1024 - x,
+        {
+            let v: u32 = skip(t, c, x, &mut l);
+            if l > 10 {
+                none_from(&mut a, c, x);
+                return a;
+            }
+            let e: u32 = entry(t, s, c, l, v);
+            x = same(&mut a, c, x, l, v as u64, e);
+        }
+        a
+    }
+
+    #[summary("The entries for the first n reversed windows are right")]
+    spec fn filled(a: &Windows, c: &Seq, n: i64) -> bool
+        decreases n,
+    {
+        n <= 0 || filled(a, c, n - 1) && window(a, turn(n - 1, 10, 0)) == pick(c, n - 1, 10)
+    }
+
+    proof fn filled_at(a: &Windows, c: &Seq, n: i64, x: i64)
+        requires filled(a, c, n), x >= 0, x < n, n <= 1024,
+        ensures window(a, turn(x, 10, 0)) == pick(c, x, 10),
+        decreases n,
+    {
+        if x < n - 1 {
+            filled_at(a, c, n - 1, x);
+        }
+    }
+
+    #[summary("A write for the window x does not touch the entries of the n windows before it")]
+    proof fn filled_kept(a: &Windows, b: &Windows, c: &Seq, n: i64, x: i64, v: i64)
+        requires filled(a, c, n), n <= x, x < 1024, set(a, b, turn(x, 10, 0), v),
+        ensures filled(b, c, n),
+        decreases n,
+    {
+        if n > 0 {
+            filled_kept(a, b, c, n - 1, x, v);
+            flip_back(x);
+            flip_back(n - 1);
+            assert(window(b, turn(n - 1, 10, 0)) == window(a, turn(n - 1, 10, 0)));
+        }
+    }
+
+    #[summary("One more window has its entry")]
+    proof fn filled_more(a: &Windows, b: &Windows, c: &Seq, x: i64, v: i64)
+        requires filled(a, c, x), x >= 0, x < 1024, set(a, b, turn(x, 10, 0), v), v == pick(c, x, 10),
+        ensures filled(b, c, x + 1),
+    {
+        filled_kept(a, b, c, x, x, v);
+        assert(window(b, turn(x, 10, 0)) == pick(c, x, 10));
+    }
+
+    #[summary("The length (times 512) and the symbol of the code at the head of the 15 bits w (the first one lowest), 0 when there is none")]
+    #[effects(pure)]
+    fn find(t: &Table, w: u64) -> (r: u32)
+        requires good(t), w < 32768,
+        ensures r == pick(&code(t), turn(w, 15, 0), 15), r < 8192,
+    {
+        proof {
+            size_seq(t.lens.as_slice(), t.lens.len());
+            flip_head(w);
+            flip_back(w % 1024);
+            assert(turn(turn(w % 1024, 10, 0), 10, 0) == w % 1024);
+            filled_at(&t.fast, &code(t), 1024, turn(w % 1024, 10, 0));
+            assert(window(&t.fast, w % 1024) == pick(&code(t), inflate_bits::half(turn(w, 15, 0), 5), 10));
+            ten(&code(t), turn(w, 15, 0));
+            pick_range(&code(t), turn(w, 15, 0), 15);
+        }
+        let e: u32 = t.fast.at[(w % 1024) as usize] as u32;
+        if e != 0 {
+            return e;
+        }
+        long(&t.lanes, t.sorted.as_slice(), t.lens.as_slice(), flip15(w))
+    }
+
+    #[summary("The first code of l bits (RFC 1951 3.2.2, step 2)")]
+    spec fn first(c: &Seq, l: i64) -> i64
+        decreases l,
+    {
+        if l <= 1 {
+            0
+        } else {
+            2 * (first(c, l - 1) + cnt(c, l - 1))
+        }
+    }
+
+    proof fn first_pos(c: &Seq, l: i64)
+        ensures first(c, l) >= 0,
+        decreases l,
+    {
+        if l > 1 {
+            first_pos(c, l - 1);
+            cnt_pos(c, l - 1);
+        }
+    }
+
+    #[summary("What the table of five bits holds")]
+    proof fn five(y: u64)
+        requires y < 32,
+        ensures FIVE[y] == y % 2 * 16 + y / 2 % 2 * 8 + y / 2 / 2 % 2 * 4 + y / 2 / 2 / 2 % 2 * 2 + y / 2 / 2 / 2 / 2 % 2 * 1,
+    {}
+
+    #[summary("The 10 lowest bits of x, the last one first")]
+    #[effects(pure)]
+    fn flip10(x: u64) -> (r: u64)
+        requires x < 1024,
+        ensures r == turn(x, 10, 0),
+    {
+        proof {
+            five(x % 32);
+            five(x / 32);
+            turned10(x);
+        }
+        FIVE[(x % 32) as usize] as u64 * 32 + FIVE[(x / 32) as usize] as u64
+    }
+
+    #[summary("The 15 lowest bits of x, the last one first")]
+    #[effects(pure)]
+    fn flip15(x: u64) -> (r: u64)
+        requires x < 32768,
+        ensures r == turn(x, 15, 0),
+    {
+        let a: u64 = (x & 21845) << 1 | x >> 1 & 21845;
+        let b: u64 = (a & 13107) << 2 | a >> 2 & 13107;
+        let c: u64 = (b & 3855) << 4 | b >> 4 & 3855;
+        let d: u64 = ((c & 255) << 8 | c >> 8) >> 1;
+        assert(x < 32768 && a == (x & 21845) << 1 | x >> 1 & 21845 && b == (a & 13107) << 2 | a >> 2 & 13107 && c == (b & 3855) << 4 | b >> 4 & 3855 && d == ((c & 255) << 8 | c >> 8) >> 1 ==> d == x % 2 * 16384 + x / 2 % 2 * 8192 + x / 2 / 2 % 2 * 4096 + x / 2 / 2 / 2 % 2 * 2048 + x / 2 / 2 / 2 / 2 % 2 * 1024 + x / 2 / 2 / 2 / 2 / 2 % 2 * 512 + x / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 256 + x / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 128 + x / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 64 + x / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 32 + x / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 16 + x / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 8 + x / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 4 + x / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 2 + x / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 1) by (bit_vector);
+        proof {
+            turned15(x);
+        }
+        d
+    }
+
+    #[summary("Reversing ten bits twice gives them back")]
+    proof fn flip_back(x: u64)
+        requires x < 1024,
+        ensures turn(turn(x, 10, 0), 10, 0) == x, turn(x, 10, 0) >= 0, turn(x, 10, 0) < 1024,
+    {
+        turned10(x);
+        let y: u64 = x % 2 * 512 + x / 2 % 2 * 256 + x / 2 / 2 % 2 * 128 + x / 2 / 2 / 2 % 2 * 64 + x / 2 / 2 / 2 / 2 % 2 * 32 + x / 2 / 2 / 2 / 2 / 2 % 2 * 16 + x / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 8 + x / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 4 + x / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 2 + x / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 1;
+        turned10(y);
+        assert(x < 1024 && y == x % 2 * 512 + x / 2 % 2 * 256 + x / 2 / 2 % 2 * 128 + x / 2 / 2 / 2 % 2 * 64 + x / 2 / 2 / 2 / 2 % 2 * 32 + x / 2 / 2 / 2 / 2 / 2 % 2 * 16 + x / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 8 + x / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 4 + x / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 2 + x / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 1 ==> y < 1024 && y % 2 * 512 + y / 2 % 2 * 256 + y / 2 / 2 % 2 * 128 + y / 2 / 2 / 2 % 2 * 64 + y / 2 / 2 / 2 / 2 % 2 * 32 + y / 2 / 2 / 2 / 2 / 2 % 2 * 16 + y / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 8 + y / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 4 + y / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 2 + y / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 1 == x) by (bit_vector);
+    }
+
+    #[summary("The first ten of fifteen reversed bits are the reversed ten lowest")]
+    proof fn flip_head(w: u64)
+        requires w < 32768,
+        ensures inflate_bits::half(turn(w, 15, 0), 5) == turn(w % 1024, 10, 0), turn(w, 15, 0) >= 0, turn(w, 15, 0) < 32768,
+    {
+        turned15(w);
+        turned10(w % 1024);
+        let y: u64 = w % 2 * 16384 + w / 2 % 2 * 8192 + w / 2 / 2 % 2 * 4096 + w / 2 / 2 / 2 % 2 * 2048 + w / 2 / 2 / 2 / 2 % 2 * 1024 + w / 2 / 2 / 2 / 2 / 2 % 2 * 512 + w / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 256 + w / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 128 + w / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 64 + w / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 32 + w / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 16 + w / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 8 + w / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 4 + w / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 2 + w / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 1;
+        let z: u64 = w % 1024;
+        assert(w < 32768 && z == w % 1024 && y == w % 2 * 16384 + w / 2 % 2 * 8192 + w / 2 / 2 % 2 * 4096 + w / 2 / 2 / 2 % 2 * 2048 + w / 2 / 2 / 2 / 2 % 2 * 1024 + w / 2 / 2 / 2 / 2 / 2 % 2 * 512 + w / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 256 + w / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 128 + w / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 64 + w / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 32 + w / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 16 + w / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 8 + w / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 4 + w / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 2 + w / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 1 ==> y < 32768 && y / 2 / 2 / 2 / 2 / 2 == z % 2 * 512 + z / 2 % 2 * 256 + z / 2 / 2 % 2 * 128 + z / 2 / 2 / 2 % 2 * 64 + z / 2 / 2 / 2 / 2 % 2 * 32 + z / 2 / 2 / 2 / 2 / 2 % 2 * 16 + z / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 8 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 4 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 2 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 1) by (bit_vector);
+        assert(inflate_bits::half(y, 5) == y / 2 / 2 / 2 / 2 / 2);
+    }
+
+    #[summary("What clen finds is a code of its length")]
+    #[uses(cnt)]
+    proof fn found(c: &Seq, x: u64, w: i64, l: i64)
+        requires l >= 1, w <= 15, l <= w ==> inflate_bits::half(x, w - l) >= first(c, l),
+        ensures clen(c, x, w, l) != 0 ==> clen(c, x, w, l) >= l && clen(c, x, w, l) <= w && inflate_bits::half(x, w - clen(c, x, w, l)) >= first(c, clen(c, x, w, l)) && inflate_bits::half(x, w - clen(c, x, w, l)) < end(c, clen(c, x, w, l)),
+        decreases w + 1 - l,
+    {
+        if l < w {
+            inflate_bits::step(x, w - l - 1);
+            if inflate_bits::half(x, w - l) >= end(c, l) {
+                found(c, x, w, l + 1);
+            }
+        }
+    }
+
+    #[summary("The tables belong to the code of the lengths")]
+    spec fn good(t: &Table) -> bool {
+        t.lens.len() <= 320 && room(&seq(t.lens.as_slice(), t.lens.len()), 15) && laned(&t.lanes, &seq(t.lens.as_slice(), t.lens.len()), 16) && t.sorted.len() == 320 && sorted(t.sorted.as_slice(), &seq(t.lens.as_slice(), t.lens.len()), &seq(t.lens.as_slice(), t.lens.len()), 15) && filled(&t.fast, &seq(t.lens.as_slice(), t.lens.len()), 1024)
+    }
+
+    proof fn half_grows(x: u64, y: u64, k: u64)
+        requires x <= y, k <= 64,
+        ensures inflate_bits::half(x, k) <= inflate_bits::half(y, k),
+        decreases k,
+    {
+        if k > 0 {
+            half_grows(x / 2, y / 2, k - 1);
+        }
+    }
+
+    #[summary("The first ten bits decide a code of at most ten bits")]
+    proof fn head(c: &Seq, x: u64, l: i64)
+        requires l >= 1, l <= 11,
+        ensures clen(c, inflate_bits::half(x, 5), 10, l) != 0 ==> clen(c, x, 15, l) == clen(c, inflate_bits::half(x, 5), 10, l), clen(c, inflate_bits::half(x, 5), 10, l) == 0 ==> clen(c, x, 15, l) == clen(c, x, 15, 11),
+        decreases 11 - l,
+    {
+        if l <= 10 {
+            inflate_bits::step(x, 5);
+            twice(x, 5, 10 - l);
+            head(c, x, l + 1);
+        }
+    }
+
+    #[summary("The symbols of the code p with l bits stand in order from off(c, l) on")]
+    spec fn lane(a: &[u16], c: &Seq, p: &Seq, l: i64) -> bool {
+        upto(a, off(c, l), p, l, cnt(p, l))
+    }
+
+    #[summary("The r-th symbol of a lane")]
+    proof fn lane_at(a: &[u16], o: i64, p: &Seq, l: i64, n: i64, r: i64)
+        requires upto(a, o, p, l, n), r >= 0, r < n,
+        ensures slot(a, o + r) == sel(p, l, r),
+        decreases n,
+    {
+        if r < n - 1 {
+            lane_at(a, o, p, l, n - 1, r);
+        }
+    }
+
+    proof fn lane_kept(a: &[u16], b: &[u16], c: &Seq, p: &Seq, k: i64, l: i64)
+        requires l >= 1, size(p) >= 0, size(p) <= 1000, lane(a, c, p, l), off(c, l) >= 0, off(c, k) >= 0, cnt(p, k) >= 0, cnt(p, l) >= 0, l < k ==> off(c, l) + cnt(p, l) <= off(c, k), k < l ==> off(c, k) + cnt(p, k) < off(c, l), off(c, k) + cnt(p, k) <= 1000, off(c, l) + cnt(p, l) <= 1000, put(a, b, off(c, k) + cnt(p, k), size(p)),
+        ensures lane(b, c, &Seq::Cons(k, Box::new(*p)), l),
+    {
+        upto_kept(a, b, off(c, l), p, k, l, cnt(p, l), off(c, k) + cnt(p, k), size(p));
+        if l == k {
+            assert(sel(&Seq::Cons(k, Box::new(*p)), l, cnt(p, l)) == size(p));
+        }
+    }
+
+    spec fn laned(t: &Lanes, c: &Seq, n: usize) -> bool {
+        (forall|l: usize| l >= 1 && l < n ==> #[trigger] t.first[l] == first(c, l)) && (forall|l: usize| l >= 1 && l < n ==> #[trigger] t.end[l] == end(c, l)) && (forall|l: usize| l >= 1 && l < n ==> #[trigger] t.off[l] == off(c, l))
+    }
+
+    #[summary("The lanes of the code c, or None when its lengths do not make one")]
+    #[effects(pure)]
+    fn lanes(count: &[u32], c: &[u8], whole: bool) -> (r: Option<Lanes>)
+        requires c.len() <= 320, counted(count, &seq(c, c.len())),
+        ensures match r { None => !valid(&seq(c, c.len()), whole), Some(t) => valid(&seq(c, c.len()), whole) && laned(&t, &seq(c, c.len()), 16), },
+    {
+        let mut t: Lanes = Lanes { first: [0; 16], end: [0; 16], off: [0; 16] };
+        let mut left: u32 = 1;
+        let mut code: u32 = 0;
+        let mut at: u32 = 0;
+        let mut one: bool = true;
+        let n: usize = 16;
+        for l in 1..n
+            invariant laned(&t, &seq(c, c.len()), l), code == first(&seq(c, c.len()), l), at == off(&seq(c, c.len()), l), room(&seq(c, c.len()), l - 1), one == brief(&seq(c, c.len()), l - 1), left == top(l - 1) - (if l == 1 { 0 } else { end(&seq(c, c.len()), l - 1) }), at <= 320 * l,
+        {
+            proof {
+                top_small(l);
+                top_small(l - 1);
+                first_pos(&seq(c, c.len()), l);
+                cnt_pos(&seq(c, c.len()), l);
+                size_seq(c, c.len());
+            }
+            let k: u32 = count[l];
+            if k > 2 * left {
+                proof {
+                    if room(&seq(c, c.len()), 15) {
+                        room_down(&seq(c, c.len()), l, 15);
+                    }
+                }
+                return None;
+            }
+            left = 2 * left - k;
+            t.first[l] = code;
+            t.end[l] = code + k;
+            t.off[l] = at;
+            code = 2 * (code + k);
+            at = at + k;
+            if l > 1 && k > 0 {
+                one = false;
+            }
+        }
+        proof {
+            top_small(15);
+        }
+        if left == 0 || !whole && one {
+            Some(t)
+        } else {
+            None
+        }
+    }
+
+    #[summary("The entry of a code of more than ten bits at the head of the 15 bits x (the first one highest), 0 when there is none")]
+    #[effects(pure)]
+    #[uses(sym)]
+    fn long(t: &Lanes, a: &[u16], c: &[u8], x: u64) -> (r: u32)
+        requires x < 32768, c.len() <= 320, a.len() == 320, laned(t, &seq(c, c.len()), 16), sorted(a, &seq(c, c.len()), &seq(c, c.len()), 15), clen(&seq(c, c.len()), x, 15, 1) == clen(&seq(c, c.len()), x, 15, 11), inflate_bits::half(x, 4) >= first(&seq(c, c.len()), 11),
+        ensures r == pick(&seq(c, c.len()), x, 15), r < 8192,
+    {
+        for l in 11..16
+            invariant clen(&seq(c, c.len()), x, 15, 1) == clen(&seq(c, c.len()), x, 15, l), l <= 15 ==> inflate_bits::half(x, 15 - l) >= first(&seq(c, c.len()), l),
+        {
+            proof {
+                inflate_bits::shr_is(x, 15 - l);
+                inflate_bits::step(x, 15 - l);
+                if l < 15 {
+                    inflate_bits::step(x, 14 - l);
+                }
+            }
+            let v: u32 = (x >> 15 - l) as u32;
+            if v < t.end[l as usize] {
+                return entry(t, a, c, l as usize, v);
+            }
+        }
+        0
+    }
+
+    #[summary("When no code of l bits or more is at the head of the w bits x, all of them are past the last code")]
+    #[uses(inflate_bits::half)]
+    proof fn none(c: &Seq, x: u64, w: i64, l: i64)
+        requires l >= 1, l <= w, w <= 15, clen(c, x, w, l) == 0,
+        ensures x >= end(c, w),
+        decreases w - l,
+    {
+        if l < w {
+            none(c, x, w, l + 1);
+        }
+    }
+
+    #[summary("Writes 0 for all windows from x on, at whose head no code of at most ten bits is")]
+    #[effects(pure)]
+    #[uses(window)]
+    fn none_from(a: &mut Windows, c: &[u8], x: u64) -> ()
+        requires x <= 1024, filled(a, &seq(c, c.len()), x), over(&seq(c, c.len()), x, 11),
+        ensures filled(a, &seq(c, c.len()), 1024),
+    {
+        for y in x..1024
+            invariant filled(a, &seq(c, c.len()), y), over(&seq(c, c.len()), y, 11),
+        {
+            zero_at(a, c, y);
+        }
+    }
+
+    #[summary("Where the symbols with codes of l bits begin when they are sorted by the length of their code")]
+    spec fn off(c: &Seq, l: i64) -> i64
+        decreases l,
+    {
+        if l <= 1 {
+            0
+        } else {
+            off(c, l - 1) + cnt(c, l - 1)
+        }
+    }
+
+    #[summary("The lanes of two lengths do not overlap")]
+    proof fn off_apart(c: &Seq, l: i64, m: i64)
+        requires l >= 1, l < m,
+        ensures off(c, l) + cnt(c, l) <= off(c, m),
+        decreases m,
+    {
+        if l < m - 1 {
+            off_apart(c, l, m - 1);
+            cnt_pos(c, m - 1);
+        }
+    }
+
+    #[uses(cnt)]
+    proof fn off_nil(l: i64)
+        ensures off(&Seq::Nil, l) == 0,
+        decreases l,
+    {
+        if l > 1 {
+            off_nil(l - 1);
+        }
+    }
+
+    #[uses(cnt)]
+    proof fn off_one(b: i64, t: &Seq, l: i64)
+        ensures off(&Seq::Cons(b, Box::new(*t)), l) == off(t, l) + (if b >= 1 && b < l { 1 } else { 0 }),
+        decreases l,
+    {
+        if l > 1 {
+            off_one(b, t, l - 1);
+        }
+    }
+
+    proof fn off_pos(c: &Seq, l: i64)
+        ensures off(c, l) >= 0,
+        decreases l,
+    {
+        if l > 1 {
+            off_pos(c, l - 1);
+            cnt_pos(c, l - 1);
+        }
+    }
+
+    #[summary("One more symbol moves the lanes of the longer codes by one")]
+    #[uses(cnt)]
+    proof fn off_sum(c: &Seq, l: i64)
+        ensures off(c, l) <= size(c),
+        decreases *c,
+    {
+        match *c {
+            Seq::Nil => { off_nil(l); },
+            Seq::Cons(b, t) => { off_sum(&*t, l); off_one(b, &*t, l); },
+        }
+    }
+
+    #[summary("No code of fewer than l bits is at the head of the ten bits x")]
+    spec fn over(c: &Seq, x: u64, l: i64) -> bool
+        decreases l,
+    {
+        l <= 1 || over(c, x, l - 1) && inflate_bits::half(x, 11 - l) >= end(c, l - 1)
+    }
+
+    proof fn over_next(c: &Seq, x: u64, l: i64)
+        requires over(c, x, l), l <= 11, x < 1024,
+        ensures over(c, x + 1, l),
+        decreases l,
+    {
+        if l > 1 {
+            over_next(c, x, l - 1);
+            half_grows(x, x + 1, 11 - l);
+        }
+    }
+
+    proof fn over_skips(c: &Seq, x: u64, l: i64)
+        requires over(c, x, l), l >= 1, l <= 11,
+        ensures clen(c, x, 10, 1) == clen(c, x, 10, l),
+        decreases l,
+    {
+        if l > 1 {
+            over_skips(c, x, l - 1);
+        }
+    }
+
+    #[summary("A symbol without a code changes no lane")]
+    #[uses(lane, slot)]
+    proof fn passed(a: &[u16], lens: &[u8], n: usize, l: i64)
+        requires a.len() == 320, n < lens.len(), lens.len() <= 320, at(lens, n) == 0, l <= 15, sorted(a, &seq(lens, lens.len()), &seq(lens, n), l),
+        ensures sorted(a, &seq(lens, lens.len()), &seq(lens, n + 1), l),
+        decreases l,
+    {
+        if l > 0 {
+            passed(a, lens, n, l - 1);
+            size_seq(lens, lens.len());
+            cnt_grows(lens, n, lens.len(), l);
+            cnt_pos(&seq(lens, n), l);
+            off_pos(&seq(lens, lens.len()), l);
+            off_sum(&seq(lens, lens.len()), 16);
+            off_apart(&seq(lens, lens.len()), l, 16);
+            upto_kept(a, a, off(&seq(lens, lens.len()), l), &seq(lens, n), 0, l, cnt(&seq(lens, n), l), 1001, 0);
+        }
+    }
+
+    #[summary("The length (times 512) and the symbol of the code at the head of the w bits x, 0 when there is none")]
+    spec fn pick(c: &Seq, x: u64, w: i64) -> i64 {
+        if clen(c, x, w, 1) == 0 {
+            0
+        } else {
+            512 * clen(c, x, w, 1) + sym(c, x, w, clen(c, x, w, 1))
+        }
+    }
+
+    #[summary("An entry: 0, or a length from 1 to w with a symbol below 512")]
+    #[uses(sym)]
+    proof fn pick_range(c: &Seq, x: u64, w: i64)
+        requires x < 32768, w >= 1, w <= 15, size(c) <= 320,
+        ensures pick(c, x, w) >= 0, pick(c, x, w) < 8192, (pick(c, x, w) == 0) == (clen(c, x, w, 1) == 0), clen(c, x, w, 1) >= 0, clen(c, x, w, 1) <= w,
+    {
+        inflate_bits::step(x, w - 1);
+        found(c, x, w, 1);
+        if clen(c, x, w, 1) != 0 {
+            first_pos(c, clen(c, x, w, 1));
+            inflate_bits::step(x, w - clen(c, x, w, 1));
+            sel_small(c, clen(c, x, w, 1), inflate_bits::half(x, w - clen(c, x, w, 1)) - first(c, clen(c, x, w, 1)));
+        }
+    }
+
+    #[summary("Writes the symbol i into its lane")]
+    #[effects(pure)]
+    #[uses(slot)]
+    fn place(a: &mut [u16], next: &mut [u32], c: &[u8], i: usize) -> ()
+        requires i < c.len(), c.len() <= 320, short(c), sorting(a, next, &seq(c, c.len()), &seq(c, i)),
+        ensures sorting(a, next, &seq(c, c.len()), &seq(c, i + 1)),
+    {
+        let l: usize = c[i] as usize;
+        if l == 0 {
+            proof {
+                passed(a, c, i, 15);
+            }
+            return;
+        }
+        proof {
+            size_seq(c, i);
+            size_seq(c, c.len());
+            cnt_grows(c, i + 1, c.len(), l);
+            cnt_pos(&seq(c, i), l);
+            off_pos(&seq(c, c.len()), l);
+            off_sum(&seq(c, c.len()), 16);
+            off_apart(&seq(c, c.len()), l, 16);
+        }
+        let k: u32 = next[l];
+        a[k as usize] = i as u16;
+        next[l] = k + 1;
+        proof {
+            placed(old(a), a, c, i, l, 15);
+        }
+    }
+
+    #[summary("Placing the symbol n of length k in its lane keeps every lane up to l")]
+    #[uses(sel)]
+    proof fn placed(a: &[u16], b: &[u16], lens: &[u8], n: usize, k: i64, l: i64)
+        requires n < lens.len(), lens.len() <= 320, k == at(lens, n), k >= 1, l <= 15, k <= 15, sorted(a, &seq(lens, lens.len()), &seq(lens, n), l), put(a, b, off(&seq(lens, lens.len()), k) + cnt(&seq(lens, n), k), n),
+        ensures sorted(b, &seq(lens, lens.len()), &seq(lens, n + 1), l),
+        decreases l,
+    {
+        if l > 0 {
+            placed(a, b, lens, n, k, l - 1);
+            size_seq(lens, n);
+            cnt_grows(lens, n + 1, lens.len(), l);
+            cnt_grows(lens, n + 1, lens.len(), k);
+            cnt_pos(&seq(lens, n), l);
+            cnt_pos(&seq(lens, n), k);
+            off_pos(&seq(lens, lens.len()), l);
+            off_pos(&seq(lens, lens.len()), k);
+            off_sum(&seq(lens, lens.len()), 16);
+            size_seq(lens, lens.len());
+            off_apart(&seq(lens, lens.len()), l, 16);
+            off_apart(&seq(lens, lens.len()), k, 16);
+            if l < k {
+                off_apart(&seq(lens, lens.len()), l, k);
+            }
+            if k < l {
+                off_apart(&seq(lens, lens.len()), k, l);
+            }
+            lane_kept(a, b, &seq(lens, lens.len()), &seq(lens, n), at(lens, n), l);
+            assert(seq(lens, n + 1) == Seq::Cons(at(lens, n), Box::new(seq(lens, n))));
+        }
+    }
+
+    #[summary("b is a with v at place i")]
+    spec fn put(a: &[u16], b: &[u16], i: usize, v: i64) -> bool {
+        a.len() == b.len() && slot(b, i) == v && (forall|j: usize| j != i ==> #[trigger] slot(b, j) == slot(a, j))
+    }
+
+    #[summary("The entry of the first table for the ten lowest of the 15 bits w is 0 or the entry of the code at the head of w")]
+    proof fn quick(t: &Table, w: u64)
+        requires good(t), w < 32768,
+        ensures t.fast.at[w % 1024] != 0 ==> t.fast.at[w % 1024] == pick(&code(t), turn(w, 15, 0), 15), t.fast.at[w % 1024] < 8192,
+    {
+        size_seq(t.lens.as_slice(), t.lens.len());
+        flip_head(w);
+        flip_back(w % 1024);
+        assert(turn(turn(w % 1024, 10, 0), 10, 0) == w % 1024);
+        filled_at(&t.fast, &code(t), 1024, turn(w % 1024, 10, 0));
+        assert(window(&t.fast, w % 1024) == pick(&code(t), inflate_bits::half(turn(w, 15, 0), 5), 10));
+        ten(&code(t), turn(w, 15, 0));
+        pick_range(&code(t), turn(w, 15, 0), 15);
+        pick_range(&code(t), inflate_bits::half(turn(w, 15, 0), 5), 10);
+    }
+
+    #[summary("No length up to l has more codes than there are")]
+    spec fn room(c: &Seq, l: i64) -> bool
+        decreases l,
+    {
+        l <= 0 || room(c, l - 1) && end(c, l) <= top(l)
+    }
+
+    proof fn room_down(c: &Seq, l: i64, m: i64)
+        requires l <= m, room(c, m),
+        ensures room(c, l),
+        decreases m - l,
+    {
+        if l < m {
+            if m > 0 {
+                room_down(c, l, m - 1);
+            }
+        }
+    }
+
+    #[summary("Writes the entry e of the code with the number v among those of l bits for all windows from x on that begin with it, and gives the next window")]
+    #[effects(pure)]
+    #[uses(sym)]
+    fn same(a: &mut Windows, c: &[u8], x: u64, l: usize, v: u64, e: u32) -> (r: u64)
+        requires x < 1024, l >= 1, l <= 10, e < 8192, filled(a, &seq(c, c.len()), x), over(&seq(c, c.len()), x, l), v == inflate_bits::half(x, 10 - l), v < end(&seq(c, c.len()), l), e == 512 * l + sel(&seq(c, c.len()), l, v - first(&seq(c, c.len()), l)),
+        ensures r > x, r <= 1024, filled(a, &seq(c, c.len()), r), over(&seq(c, c.len()), r, l),
+    {
+        let mut y: u64 = x;
+        let k: u32 = 10 - l as u32;
+        proof {
+            inflate_bits::shr_is(x, k);
+        }
+        while y < 1024 && y >> k == v
+            invariant y >= x, y <= 1024, filled(a, &seq(c, c.len()), y), over(&seq(c, c.len()), y, l),
+            decreases 1024 - y,
+        {
+            proof {
+                assert(y < 1024 && k >= 2 && k <= 9 && y & 3 == 0 ==> y + 3 < 1024 && y + 1 >> k == y >> k && y + 2 >> k == y >> k && y + 3 >> k == y >> k && y % 4 == 0) by (bit_vector);
+                assert(y < 1024 && k >= 1 && k <= 9 && y & 1 == 0 ==> y + 1 < 1024 && y + 1 >> k == y >> k && y % 2 == 0) by (bit_vector);
+            }
+            let i: usize = flip10(y) as usize;
+            write(a, c, y, i, l, k, v, e);
+            if k >= 2 && y & 3 == 0 {
+                proof {
+                    turn_two(y);
+                }
+                write(a, c, y + 1, i + 512, l, k, v, e);
+                write(a, c, y + 2, i + 256, l, k, v, e);
+                write(a, c, y + 3, i + 768, l, k, v, e);
+                y = y + 4;
+            } else if k >= 1 && y & 1 == 0 {
+                proof {
+                    turn_one(y);
+                }
+                write(a, c, y + 1, i + 512, l, k, v, e);
+                y = y + 2;
+            } else {
+                y = y + 1;
+            }
+        }
+        y
+    }
+
+    #[summary("The symbol with the r-th code of l bits: codes of one length go to the symbols in order (RFC 1951 3.2.2, step 3)")]
+    spec fn sel(c: &Seq, l: i64, r: i64) -> i64
+        decreases *c,
+    {
+        match *c {
+            Seq::Nil => 0,
+            Seq::Cons(b, t) => if r < cnt(&*t, l) { sel(&*t, l, r) } else { size(&*t) },
+        }
+    }
+
+    proof fn sel_small(p: &Seq, l: i64, r: i64)
+        requires r >= 0, r < cnt(p, l),
+        ensures sel(p, l, r) >= 0, sel(p, l, r) < size(p),
+        decreases *p,
+    {
+        match *p {
+            Seq::Nil => {},
+            Seq::Cons(b, t) => { cnt_pos(&*t, l); if r < cnt(&*t, l) { sel_small(&*t, l, r); } },
+        }
+    }
+
+    #[summary("The first n bytes of a")]
+    spec fn seq(a: &[u8], n: usize) -> Seq
+        decreases n,
+    {
+        if n == 0 {
+            Seq::Nil
+        } else {
+            Seq::Cons(at(a, n - 1), Box::new(seq(a, n - 1)))
+        }
+    }
+
+    #[summary("b is a with v at place i")]
+    spec fn set(a: &Windows, b: &Windows, i: usize, v: i64) -> bool {
+        window(b, i) == v && (forall|j: usize| j != i ==> #[trigger] window(b, j) == window(a, j))
+    }
+
+    #[summary("Every length is at most 15")]
+    spec fn short(a: &[u8]) -> bool {
+        forall|i: usize| i < a.len() ==> #[trigger] a[i] <= 15
+    }
+
+    spec fn size(s: &Seq) -> i64
+        decreases *s,
+    {
+        match *s {
+            Seq::Nil => 0,
+            Seq::Cons(b, t) => size(&*t) + 1,
+        }
+    }
+
+    proof fn size_seq(a: &[u8], n: usize)
+        ensures size(&seq(a, n)) == n,
+        decreases n,
+    {
+        if n > 0 {
+            size_seq(a, n - 1);
+        }
+    }
+
+    #[summary("Moves l to the length of the code at the head of the ten bits x (11 when there is none) and gives its number")]
+    #[effects(pure)]
+    fn skip(t: &Lanes, c: &[u8], x: u64, l: &mut usize) -> (r: u32)
+        requires laned(t, &seq(c, c.len()), 16), x < 1024, *l >= 1, *l <= 11, over(&seq(c, c.len()), x, *l),
+        ensures *l >= 1, *l <= 11, over(&seq(c, c.len()), x, *l), clen(&seq(c, c.len()), x, 10, 1) == (if *l <= 10 { *l } else { 0 }), *l <= 10 ==> r == inflate_bits::half(x, 10 - *l) && r >= first(&seq(c, c.len()), *l) && r < end(&seq(c, c.len()), *l),
+    {
+        while *l <= 10
+            invariant *l >= 1, *l <= 11, over(&seq(c, c.len()), x, *l),
+            decreases 11 - *l,
+        {
+            proof {
+                inflate_bits::shr_is(x, 10 - *l);
+                inflate_bits::step(x, 10 - *l);
+                over_skips(&seq(c, c.len()), x, *l);
+            }
+            let v: u32 = (x >> 10 - *l) as u32;
+            if v < t.end[*l] {
+                return v;
+            }
+            *l = *l + 1;
+        }
+        proof {
+            over_skips(&seq(c, c.len()), x, 11);
+        }
+        0
+    }
+
+    #[summary("Byte-like read of the sorted symbols")]
+    spec fn slot(a: &[u16], i: usize) -> i64 {
+        if i < a.len() {
+            a[i]
+        } else {
+            0
+        }
+    }
+
+    #[summary("The symbols sorted by their codes")]
+    #[effects(alloc)]
+    #[uses(cnt)]
+    fn sort(t: &Lanes, c: &[u8]) -> (r: Vec<u16>)
+        requires c.len() <= 320, short(c), laned(t, &seq(c, c.len()), 16),
+        ensures r.len() == 320, sorted(r.as_slice(), &seq(c, c.len()), &seq(c, c.len()), 15),
+    {
+        let mut next: [u32; 16] = t.off;
+        let mut a: Vec<u16> = zeros(320);
+        proof {
+            size_seq(c, c.len());
+            sorted_nil(a.as_slice(), &seq(c, c.len()), 15);
+        }
+        for i in 0..c.len()
+            invariant sorting(a.as_slice(), &next, &seq(c, c.len()), &seq(c, i)),
+        {
+            place(a.as_mut_slice(), &mut next, c, i);
+        }
+        a
+    }
+
+    spec fn sorted(a: &[u16], c: &Seq, p: &Seq, l: i64) -> bool
+        decreases l,
+    {
+        l <= 0 || sorted(a, c, p, l - 1) && lane(a, c, p, l)
+    }
+
+    proof fn sorted_down(a: &[u16], c: &Seq, p: &Seq, l: i64, m: i64)
+        requires sorted(a, c, p, m), l >= 1, l <= m,
+        ensures lane(a, c, p, l),
+        decreases m,
+    {
+        if l < m {
+            sorted_down(a, c, p, l, m - 1);
+        }
+    }
+
+    #[uses(lane)]
+    proof fn sorted_nil(a: &[u16], c: &Seq, l: i64)
+        requires size(c) <= 320,
+        ensures sorted(a, c, &Seq::Nil, l),
+        decreases l,
+    {
+        if l > 0 {
+            sorted_nil(a, c, l - 1);
+            off_pos(c, l);
+            off_sum(c, l);
+            assert(cnt(&Seq::Nil, l) == 0);
+            assert(upto(a, off(c, l), &Seq::Nil, l, 0));
+        }
+    }
+
+    #[summary("a has its first i symbols in their lanes and next holds the place for the next one of each length")]
+    spec fn sorting(a: &[u16], next: &[u32], c: &Seq, p: &Seq) -> bool {
+        a.len() == 320 && next.len() == 16 && sorted(a, c, p, 15) && (forall|l: usize| l >= 1 && l < 16 ==> #[trigger] next[l] == off(c, l) + cnt(p, l))
+    }
+
+    #[summary("The symbol of the code of l bits at the head of the w bits x")]
+    spec fn sym(c: &Seq, x: u64, w: i64, l: i64) -> i64 {
+        sel(c, l, inflate_bits::half(x, w - l) - first(c, l))
+    }
+
+    #[summary("What the first ten bits of x tell about the code at its head")]
+    proof fn ten(c: &Seq, x: u64)
+        requires x < 32768, size(c) <= 320,
+        ensures pick(c, inflate_bits::half(x, 5), 10) != 0 ==> pick(c, x, 15) == pick(c, inflate_bits::half(x, 5), 10), pick(c, inflate_bits::half(x, 5), 10) == 0 ==> clen(c, x, 15, 1) == clen(c, x, 15, 11) && inflate_bits::half(x, 4) >= first(c, 11),
+    {
+        pick_range(c, inflate_bits::half(x, 5), 10);
+        head(c, x, 1);
+        if clen(c, inflate_bits::half(x, 5), 10, 1) == 0 {
+            none(c, inflate_bits::half(x, 5), 10, 1);
+            inflate_bits::step(x, 4);
+            assert(first(c, 11) == 2 * end(c, 10));
+        } else {
+            twice(x, 5, 10 - clen(c, inflate_bits::half(x, 5), 10, 1));
+            assert(sym(c, x, 15, clen(c, inflate_bits::half(x, 5), 10, 1)) == sym(c, inflate_bits::half(x, 5), 10, clen(c, inflate_bits::half(x, 5), 10, 1)));
+        }
+    }
+
+    #[summary("2^n")]
+    spec fn top(n: i64) -> i64
+        decreases n,
+    {
+        if n <= 0 {
+            1
+        } else {
+            2 * top(n - 1)
+        }
+    }
+
+    proof fn top_small(l: i64)
+        requires l <= 15,
+        ensures top(l) >= 1, top(l) <= 32768, top(15) == 32768,
+    {
+        assert(top(1) == 2 && top(2) == 4 && top(3) == 8 && top(4) == 16);
+        assert(top(5) == 32 && top(6) == 64 && top(7) == 128 && top(8) == 256);
+        assert(top(9) == 512 && top(10) == 1024 && top(11) == 2048 && top(12) == 4096);
+        assert(top(13) == 8192 && top(14) == 16384 && top(15) == 32768);
+    }
+
+    #[summary("The k lowest bits of x put after the bits of acc, the lowest first")]
+    spec fn turn(x: u64, k: u64, acc: u64) -> u64
+        decreases k,
+    {
+        if k == 0 {
+            acc
+        } else {
+            turn(x / 2, k - 1, 2 * acc + x % 2)
+        }
+    }
+
+    #[summary("The last bit of a window is the highest of its place")]
+    proof fn turn_one(x: u64)
+        requires x < 1024, x % 2 == 0,
+        ensures turn(x + 1, 10, 0) == turn(x, 10, 0) + 512, turn(x, 10, 0) >= 0, turn(x, 10, 0) < 512,
+    {
+        turned10(x);
+        turned10(x + 1);
+        flip_back(x);
+        assert((x + 1) / 2 == x / 2);
+    }
+
+    #[summary("The last two bits of a window are the two highest of its place")]
+    proof fn turn_two(x: u64)
+        requires x < 1024, x % 4 == 0,
+        ensures turn(x + 1, 10, 0) == turn(x, 10, 0) + 512, turn(x + 2, 10, 0) == turn(x, 10, 0) + 256, turn(x + 3, 10, 0) == turn(x, 10, 0) + 768, turn(x, 10, 0) >= 0, turn(x, 10, 0) < 256,
+    {
+        turn_one(x);
+        turn_one(x + 2);
+        turned10(x);
+        turned10(x + 2);
+        assert((x + 2) / 2 == x / 2 + 1);
+        assert((x + 2) / 2 / 2 == x / 2 / 2);
+    }
+
+    proof fn turned10(x: u64)
+        ensures turn(x, 10, 0) == x % 2 * 512 + x / 2 % 2 * 256 + x / 2 / 2 % 2 * 128 + x / 2 / 2 / 2 % 2 * 64 + x / 2 / 2 / 2 / 2 % 2 * 32 + x / 2 / 2 / 2 / 2 / 2 % 2 * 16 + x / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 8 + x / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 4 + x / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 2 + x / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 1,
+    {
+        assert(turn(x, 10, 0) == turn(x / 2 / 2 / 2 / 2 / 2, 5, x % 2 * 16 + x / 2 % 2 * 8 + x / 2 / 2 % 2 * 4 + x / 2 / 2 / 2 % 2 * 2 + x / 2 / 2 / 2 / 2 % 2 * 1));
+    }
+
+    proof fn turned15(x: u64)
+        ensures turn(x, 15, 0) == x % 2 * 16384 + x / 2 % 2 * 8192 + x / 2 / 2 % 2 * 4096 + x / 2 / 2 / 2 % 2 * 2048 + x / 2 / 2 / 2 / 2 % 2 * 1024 + x / 2 / 2 / 2 / 2 / 2 % 2 * 512 + x / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 256 + x / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 128 + x / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 64 + x / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 32 + x / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 16 + x / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 8 + x / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 4 + x / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 2 + x / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 1,
+    {
+        assert(turn(x, 15, 0) == turn(x / 2 / 2 / 2 / 2 / 2, 10, x % 2 * 16 + x / 2 % 2 * 8 + x / 2 / 2 % 2 * 4 + x / 2 / 2 / 2 % 2 * 2 + x / 2 / 2 / 2 / 2 % 2 * 1));
+    }
+
+    proof fn twice(x: u64, a: u64, b: u64)
+        requires a <= 64, b <= 64,
+        ensures inflate_bits::half(inflate_bits::half(x, a), b) == inflate_bits::half(x, a + b),
+        decreases a,
+    {
+        if a > 0 {
+            twice(x / 2, a - 1, b);
+        }
+    }
+
+    #[summary("The first n symbols of the code p with l bits stand in order from o on")]
+    spec fn upto(a: &[u16], o: i64, p: &Seq, l: i64, n: i64) -> bool
+        decreases n,
+    {
+        n <= 0 || upto(a, o, p, l, n - 1) && slot(a, o + n - 1) == sel(p, l, n - 1)
+    }
+
+    #[summary("One more symbol k, written outside of the n places from o on, does not touch them")]
+    #[uses(sel)]
+    proof fn upto_kept(a: &[u16], b: &[u16], o: i64, p: &Seq, k: i64, l: i64, n: i64, i: usize, v: i64)
+        requires upto(a, o, p, l, n), n <= cnt(p, l), o >= 0, o + n <= 1000, i < o || i >= o + n, put(a, b, i, v),
+        ensures upto(b, o, &Seq::Cons(k, Box::new(*p)), l, n),
+        decreases n,
+    {
+        if n > 0 {
+            upto_kept(a, b, o, p, k, l, n - 1, i, v);
+            assert(slot(b, o + n - 1) == slot(a, o + n - 1));
+        }
+    }
+
+    #[summary("The lengths make a code: no length has too many, and nothing is left over, or (when that is allowed) there is at most one code and it has one bit")]
+    spec fn valid(c: &Seq, whole: bool) -> bool {
+        room(c, 15) && (end(c, 15) == 32768 || !whole && brief(c, 15))
+    }
+
+    #[summary("The entry at place i")]
+    spec fn window(a: &Windows, i: usize) -> i64 {
+        if i < 1024 {
+            a.at[i]
+        } else {
+            0
+        }
+    }
+
+    #[summary("Writes the entry v of the code with the number n among those of l bits for the window x, whose place is i")]
+    #[effects(pure)]
+    #[uses(sym, window)]
+    fn write(a: &mut Windows, c: &[u8], x: u64, i: usize, l: usize, k: u32, n: u64, v: u32) -> ()
+        requires x < 1024, i == turn(x, 10, 0), l >= 1, l <= 10, k == 10 - l, x >> k == n, n < end(&seq(c, c.len()), l), v < 8192, v == 512 * l + sel(&seq(c, c.len()), l, n - first(&seq(c, c.len()), l)), filled(a, &seq(c, c.len()), x), over(&seq(c, c.len()), x, l),
+        ensures filled(a, &seq(c, c.len()), x + 1), over(&seq(c, c.len()), x + 1, l),
+    {
+        proof {
+            flip_back(x);
+            inflate_bits::shr_is(x, k);
+            over_next(&seq(c, c.len()), x, l);
+            over_skips(&seq(c, c.len()), x, l);
+            assert(v == pick(&seq(c, c.len()), x, 10));
+        }
+        a.at[i] = v as u16;
+        proof {
+            filled_more(old(a), a, &seq(c, c.len()), x, v);
+        }
+    }
+
+    #[summary("Writes 0 for the window x")]
+    #[effects(pure)]
+    #[uses(window)]
+    fn zero_at(a: &mut Windows, c: &[u8], x: u64) -> ()
+        requires x < 1024, filled(a, &seq(c, c.len()), x), over(&seq(c, c.len()), x, 11),
+        ensures filled(a, &seq(c, c.len()), x + 1), over(&seq(c, c.len()), x + 1, 11),
+    {
+        proof {
+            over_next(&seq(c, c.len()), x, 11);
+            over_skips(&seq(c, c.len()), x, 11);
+            assert(pick(&seq(c, c.len()), x, 10) == 0);
+            flip_back(x);
+        }
+        a.at[flip10(x) as usize] = 0;
+        proof {
+            filled_more(old(a), a, &seq(c, c.len()), x, 0);
+        }
+    }
+
+    #[effects(alloc)]
+    fn zeros(n: usize) -> (r: Vec<u16>)
+        requires n <= 1024,
+        ensures r.len() == n,
+    {
+        let mut v: Vec<u16> = Vec::new();
+        v.resize(n, 0);
+        v
+    }
+}

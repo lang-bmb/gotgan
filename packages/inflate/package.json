@@ -1,0 +1,24 @@
+{
+  "name": "inflate",
+  "version": "0.1.0",
+  "summary": "Decoding of deflate (RFC 1951) and zlib (RFC 1950) data, proved to give exactly the output the formats define and an error exactly when there is none",
+  "licence": "MIT",
+  "units": ["inflate_bits", "inflate_huffman", "inflate"],
+  "deps": {
+    "std": []
+  },
+  "origin": {
+    "crate": "miniz_oxide",
+    "version": "0.9.1",
+    "repository": "https://github.com/Frommi/miniz_oxide",
+    "commit": "4e582392df3a739d2b0dfd2c537dc33e8942be38",
+    "licence": "MIT OR Zlib OR Apache-2.0"
+  },
+  "tests": [
+    {
+      "units": ["driver"],
+      "cases": ["cases.txt", "reference.txt"],
+      "format": "args|stdin|stdout"
+    }
+  ]
+}

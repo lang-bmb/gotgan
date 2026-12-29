@@ -1,0 +1,68 @@
+# Test cases of the inflate package, kept as data, in gotgan's case format.
+#
+# One case per line: ARGS|STDIN|STDOUT. ARGS is the command line of tests/driver.bmb.
+# These are the tests of the origin crate miniz_oxide 0.9.1 that apply to the
+# port, each under its name; the expected results are the origin's own.
+# core.rs decompress_zlib, mod.rs decompress_vec, stream.rs test_state
+zlib|x\x9c\xf3H\xcd\xc9\xc9\xd7Q\xa8\xca\xc9LR\x04\x00\x1be\x04\x13|ok 12 48656c6c6f2c207a6c696221
+# mod.rs decompress_vec_with_high_limit
+zlib 100000|x\x9c\xf3H\xcd\xc9\xc9\xd7Q\xa8\xca\xc9LR\x04\x00\x1be\x04\x13|ok 12 48656c6c6f2c207a6c696221
+# mod.rs fail_to_decompress_with_limit
+zlib 8|x\x9c\xf3H\xcd\xc9\xc9\xd7Q\xa8\xca\xc9LR\x04\x00\x1be\x04\x13|limit 8 48656c6c6f2c207a
+# mod.rs test_decompress_slice_iter_to_slice, the first slice
+zlib 12|x\x9c\xf3H\xcd\xc9\xc9\xd7Q\xa8\xca\xc9LR\x04\x00\x1be\x04\x13|ok 12 48656c6c6f2c207a6c696221
+# mod.rs test_decompress_slice_iter_to_slice, the last slice
+zlib 3|x\x9c\xf3H\xcd\xc9\xc9\xd7Q\xa8\xca\xc9LR\x04\x00\x1be\x04\x13|limit 3 48656c
+# core.rs empty_output_buffer_non_wrapping
+zlib 0|x\x9c\xf3H\xcd\xc9\xc9\xd7Q\xa8\xca\xc9LR\x04\x00\x1be\x04\x13|limit 0 
+# core.rs raw_block
+raw|\x01\x0c\x00\xf3\xffHello\x2c\x20zlib\x21|ok 12 48656c6c6f2c207a6c696221
+# core.rs empty_output_buffer_wrapping
+raw 0|sIM\xcbI\x2cIU\x00\x11\x00|limit 0 
+# core.rs bogus_input
+zlib|w\x85|data 0 
+# core.rs bogus_input
+zlib|\x88\x98|data 0 
+# core.rs bogus_input
+zlib|x\x98|data 0 
+# core.rs bogus_input
+raw|M\xff\xffM\x2a\xad\xad\xad\xad\xad\xad\xad\xcd\xcd\xcdM|data 0 
+# core.rs bogus_input
+raw|\xdd\xff\xff\x2aM\x94ffffffffff|data 0 
+# core.rs bogus_input
+raw|\x00\x00\x00\x00\x00|data 0 
+# core.rs bogus_input
+raw|\x03\x00|ok 0 
+# core.rs bogus_input
+raw|\x06|data 0 
+# core.rs bogus_input
+raw|\x01\x01\x00\xfe\xff\x00|ok 1 00
+# core.rs bogus_input
+raw|\x04\x00\xfe\xff|data 0 
+# core.rs bogus_input
+raw|\x04\x00\x24I\x00|data 0 
+# core.rs bogus_input
+raw|\x04\x80I\x92\x24I\x92\x24q\xff\xff\x93\x11\x00|data 0 
+# core.rs bogus_input
+raw|\x02\x7e\xff\xff|data 0 
+# core.rs bogus_input
+raw|\x0c\xc0\x81\x00\x00\x00\x00\x00\x90\xffk\x04\x00|data 0 
+# core.rs fixed_table_lookup
+fixed lit 12||0 8
+fixed lit 30||72 8
+fixed lit 94||74 8
+fixed lit 253||143 8
+fixed lit 19||144 9
+fixed lit 511||255 9
+fixed lit 0||256 7
+fixed lit 116||279 7
+fixed lit 3||280 8
+fixed lit 227||287 8
+fixed dist 0||0 5
+fixed dist 20||5 5
+# core.rs dist_extra_bits
+extra||0 0 0 0 1 1 2 2 3 3 4 4 5 5 6 6 7 7 8 8 9 9 10 10 11 11 12 12 13 13 
+# core.rs check_tree
+code 1100||yes
+# core.rs reverse_bits_lookup
+flip||0 512 256 768 128 640 384 896 64 576 320 832 192 704 448 960 32 544 288 800 160 672 416 928 96 608 352 864 224 736 480 992 16 528 272 784 144 656 400 912 80 592 336 848 208 720 464 976 48 560 304 816 176 688 432 944 112 624 368 880 240 752 496 1008 8 520 264 776 136 648 392 904 72 584 328 840 200 712 456 968 40 552 296 808 168 680 424 936 104 616 360 872 232 744 488 1000 24 536 280 792 152 664 408 920 88 600 344 856 216 728 472 984 56 568 312 824 184 696 440 952 120 632 376 888 248 760 504 1016 4 516 260 772 132 644 388 900 68 580 324 836 196 708 452 964 36 548 292 804 164 676 420 932 100 612 356 868 228 740 484 996 20 532 276 788 148 660 404 916 84 596 340 852 212 724 468 980 52 564 308 820 180 692 436 948 116 628 372 884 244 756 500 1012 12 524 268 780 140 652 396 908 76 588 332 844 204 716 460 972 44 556 300 812 172 684 428 940 108 620 364 876 236 748 492 1004 28 540 284 796 156 668 412 924 92 604 348 860 220 732 476 988 60 572 316 828 188 700 444 956 124 636 380 892 252 764 508 1020 2 514 258 770 130 642 386 898 66 578 322 834 194 706 450 962 34 546 290 802 162 674 418 930 98 610 354 866 226 738 482 994 18 530 274 786 146 658 402 914 82 594 338 850 210 722 466 978 50 562 306 818 178 690 434 946 114 626 370 882 242 754 498 1010 10 522 266 778 138 650 394 906 74 586 330 842 202 714 458 970 42 554 298 810 170 682 426 938 106 618 362 874 234 746 490 1002 26 538 282 794 154 666 410 922 90 602 346 858 218 730 474 986 58 570 314 826 186 698 442 954 122 634 378 890 250 762 506 1018 6 518 262 774 134 646 390 902 70 582 326 838 198 710 454 966 38 550 294 806 166 678 422 934 102 614 358 870 230 742 486 998 22 534 278 790 150 662 406 918 86 598 342 854 214 726 470 982 54 566 310 822 182 694 438 950 118 630 374 886 246 758 502 1014 14 526 270 782 142 654 398 910 78 590 334 846 206 718 462 974 46 558 302 814 174 686 430 942 110 622 366 878 238 750 494 1006 30 542 286 798 158 670 414 926 94 606 350 862 222 734 478 990 62 574 318 830 190 702 446 958 126 638 382 894 254 766 510 1022 

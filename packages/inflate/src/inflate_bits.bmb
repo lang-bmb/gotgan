@@ -1,0 +1,453 @@
+#[summary("inflate_bits: reading a byte string bit by bit, the lowest bit of a byte first (RFC 1951 3.1.1), ported from the Rust crate miniz_oxide 0.9.1")]
+mod inflate_bits {
+    #[summary("The unread input: the bits of buf not yet used (count of them, the next one lowest) and the next byte to load")]
+    struct Bits { buf: u64, count: u32, next: usize }
+
+    #[summary("Bit k of the input, bytes in order and the lowest bit of a byte first (RFC 1951 3.1.1), 0 past the end")]
+    spec fn bit(inp: &[u8], k: u64) -> u64 {
+        half(byte(inp, k / 8), k % 8) % 2
+    }
+
+    #[summary("Byte j of a, 0 past its end")]
+    spec fn byte(a: &[u8], j: usize) -> u64 {
+        if j < a.len() {
+            a[j]
+        } else {
+            0
+        }
+    }
+
+    #[uses(bit)]
+    proof fn drop_low(inp: &[u8], p: u64, n: u64, k: u64)
+        requires k <= n, n <= 62, p + n <= 9223372036854775808,
+        ensures half(low(inp, p, n), k) == low(inp, p + k, n - k),
+        decreases k,
+    {
+        word(inp, p, n);
+        if k > 0 {
+            word(inp, p + 1, n - 1);
+            drop_low(inp, p + 1, n - 1, k - 1);
+            assert(low(inp, p, n) / 2 == low(inp, p + 1, n - 1));
+        }
+    }
+
+    #[summary("Loads bytes until 32 bits are there or the input ends")]
+    #[effects(pure)]
+    fn fill(b: &mut Bits, inp: &[u8]) -> ()
+        requires reads(b, inp),
+        ensures reads(b, inp), place(b) == place(old(b)), b.count >= 32 || b.next == inp.len(),
+    {
+        if b.count <= 30 && inp.len() - b.next >= 4 {
+            load_four(b, inp);
+            return;
+        }
+        while b.count < 32 && b.next < inp.len()
+            invariant reads(b, inp), place(b) == place(old(b)),
+            decreases inp.len() - b.next,
+        {
+            load(b, inp);
+        }
+    }
+
+    #[summary("n bits are below 2^n")]
+    #[uses(bit)]
+    proof fn fits(inp: &[u8], p: u64, n: u64)
+        requires n <= 62, p + n <= 9223372036854775936,
+        ensures low(inp, p, n) >= 0, low(inp, p, n) <= (1 << n) - 1, (1 << n) - 1 <= 9223372036854775807,
+        decreases n,
+    {
+        if n > 0 {
+            let j: u64 = n - 1;
+            assert(n > 0 && n < 63 && j == n - 1 ==> (1 << n) - 1 == 2 * ((1 << j) - 1) + 1 && (1 << n) - 1 <= 9223372036854775807) by (bit_vector);
+            fits(inp, p + 1, j);
+        } else {
+            assert(n == 0 ==> (1 << n) - 1 == 0) by (bit_vector);
+        }
+    }
+
+    #[summary("Four bytes as 32 bits, the first byte lowest")]
+    proof fn four(inp: &[u8], j: usize)
+        requires small(inp), j + 4 <= inp.len(),
+        ensures low(inp, 8 * j, 32) == inp[j] + inp[j + 1] * 256 + inp[j + 2] * 65536 + inp[j + 3] * 16777216,
+    {
+        low_byte(inp, j, 0);
+        low_byte(inp, j + 1, 0);
+        low_byte(inp, j + 2, 0);
+        low_byte(inp, j + 3, 0);
+        word(inp, 8 * j + 8, 24);
+        word(inp, 8 * j + 16, 16);
+        join_low(inp, 8 * j, 8, 24);
+        join_low(inp, 8 * j + 8, 8, 16);
+        join_low(inp, 8 * j + 16, 8, 8);
+        join_byte(inp[j], low(inp, 8 * j + 8, 24));
+        join_byte(inp[j + 1], low(inp, 8 * j + 16, 16));
+        join_byte(inp[j + 2], low(inp, 8 * j + 24, 8));
+    }
+
+    #[summary("x without its k lowest bits")]
+    spec fn half(x: u64, k: u64) -> u64
+        decreases k,
+    {
+        if k == 0 {
+            x
+        } else {
+            half(x / 2, k - 1)
+        }
+    }
+
+    #[summary("The k lowest bits of x under the bits of y")]
+    spec fn join(x: u64, y: u64, k: u64) -> u64
+        decreases k,
+    {
+        if k == 0 {
+            y
+        } else {
+            x % 2 + 2 * join(x / 2, y, k - 1)
+        }
+    }
+
+    #[summary("A byte under other bits")]
+    proof fn join_byte(x: u64, y: u64)
+        requires x < 256, y <= 4294967296,
+        ensures join(x, y, 8) == x + 256 * y,
+    {
+        assert(join(x, y, 8) == x % 2 + 2 * join(x / 2, y, 7));
+        assert(join(x / 2, y, 7) == x / 2 % 2 + 2 * join(x / 4, y, 6));
+        assert(join(x / 4, y, 6) == x / 4 % 2 + 2 * join(x / 8, y, 5));
+        assert(join(x / 8, y, 5) == x / 8 % 2 + 2 * join(x / 16, y, 4));
+        assert(join(x / 16, y, 4) == x / 16 % 2 + 2 * join(x / 32, y, 3));
+        assert(join(x / 32, y, 3) == x / 32 % 2 + 2 * join(x / 64, y, 2));
+        assert(join(x / 64, y, 2) == x / 64 % 2 + 2 * join(x / 128, y, 1));
+        assert(join(x / 128, y, 1) == x / 128 % 2 + 2 * join(x / 256, y, 0));
+    }
+
+    proof fn join_low(inp: &[u8], p: u64, n: u64, m: u64)
+        requires n + m <= 62, p + n + m <= 9223372036854775808,
+        ensures join(low(inp, p, n), low(inp, p + n, m), n) == low(inp, p, n + m),
+        decreases n,
+    {
+        word(inp, p, n);
+        word(inp, p, n + m);
+        word(inp, p + n, m);
+        if n > 0 {
+            word(inp, p + 1, n - 1);
+            word(inp, p + 1, n - 1 + m);
+            word(inp, p + n, m);
+            join_low(inp, p + 1, n - 1, m);
+            assert(low(inp, p, n) / 2 == low(inp, p + 1, n - 1));
+            assert(low(inp, p, n) % 2 == bit(inp, p));
+        }
+    }
+
+    proof fn join_zero(x: u64, k: u64)
+        requires k <= 64, half(x, k) == 0,
+        ensures join(x, 0, k) == x,
+        decreases k,
+    {
+        if k > 0 {
+            join_zero(x / 2, k - 1);
+        }
+    }
+
+    #[summary("Loads the next byte")]
+    #[effects(pure)]
+    fn load(b: &mut Bits, inp: &[u8]) -> ()
+        requires reads(b, inp), b.next < inp.len(), b.count <= 32,
+        ensures reads(b, inp), place(b) == place(old(b)), b.count == old(b).count + 8, b.next == old(b).next + 1,
+    {
+        proof {
+            low_byte(inp, b.next, 0);
+            word(inp, place(b), b.count);
+            drop_low(inp, place(b), b.count, b.count);
+            assert(low(inp, place(b) + b.count, 0) == 0);
+            join_low(inp, place(b), b.count, 8);
+            or_is(b.buf, inp[b.next], b.count);
+            word(inp, place(b), b.count + 8);
+        }
+        b.buf = b.buf + ((inp[b.next] as u64) << b.count);
+        b.count = b.count + 8;
+        b.next = b.next + 1;
+    }
+
+    #[summary("Loads the next four bytes")]
+    #[effects(pure)]
+    fn load_four(b: &mut Bits, inp: &[u8]) -> ()
+        requires reads(b, inp), inp.len() - b.next >= 4, b.count <= 30,
+        ensures reads(b, inp), place(b) == place(old(b)), b.count == old(b).count + 32, b.next == old(b).next + 4,
+    {
+        let w: u64 = inp[b.next] as u64 + inp[b.next + 1] as u64 * 256 + inp[b.next + 2] as u64 * 65536 + inp[b.next + 3] as u64 * 16777216;
+        proof {
+            four(inp, b.next);
+            word(inp, place(b), b.count);
+            drop_low(inp, place(b), b.count, b.count);
+            assert(low(inp, place(b) + b.count, 0) == 0);
+            join_low(inp, place(b), b.count, 32);
+            or_is(b.buf, w, b.count);
+            word(inp, place(b), b.count + 32);
+        }
+        b.buf = b.buf + (w << b.count);
+        b.count = b.count + 32;
+        b.next = b.next + 4;
+    }
+
+    #[summary("The n bits from bit p on as a number, the first one lowest")]
+    spec fn low(inp: &[u8], p: u64, n: u64) -> u64
+        decreases n,
+    {
+        if n == 0 {
+            0
+        } else {
+            bit(inp, p) + 2 * low(inp, p + 1, n - 1)
+        }
+    }
+
+    #[summary("The bits of byte j from bit i on")]
+    #[uses(bit, byte)]
+    proof fn low_byte(inp: &[u8], j: usize, i: u64)
+        requires j < inp.len(), small(inp), i <= 8,
+        ensures low(inp, 8 * j + i, 8 - i) == half(inp[j], i),
+        decreases 8 - i,
+    {
+        if i < 8 {
+            low_byte(inp, j, i + 1);
+            step(inp[j], i);
+        } else {
+            step(inp[j], 7);
+            step(inp[j], 6);
+            step(inp[j], 5);
+            step(inp[j], 4);
+            step(inp[j], 3);
+            step(inp[j], 2);
+            step(inp[j], 1);
+            step(inp[j], 0);
+        }
+    }
+
+    proof fn mask_is(x: u64, k: u32)
+        requires k < 64,
+        ensures x & (1 << k) - 1 == tail(x, k),
+        decreases k,
+    {
+        if k > 0 {
+            assert(k > 0 && k < 64 ==> x & (1 << k) - 1 == x % 2 + 2 * (x / 2 & (1 << k - 1) - 1)) by (bit_vector);
+            mask_is(x / 2, k - 1);
+        } else {
+            assert(x & (1 << 0) - 1 == 0) by (bit_vector);
+        }
+    }
+
+    proof fn or_is(x: u64, y: u64, k: u32)
+        requires k <= 32, y < 4294967296, half(x, k) == 0,
+        ensures x + (y << k) == join(x, y, k),
+        decreases k,
+    {
+        if k > 0 {
+            let h: u64 = x / 2;
+            let j: u32 = k - 1;
+            assert(k > 0 && k <= 32 && y < 4294967296 && h == x / 2 && j == k - 1 ==> x + (y << k) == x % 2 + 2 * (h + (y << j))) by (bit_vector);
+            or_is(h, y, j);
+            assert(join(x, y, k) == x % 2 + 2 * join(h, y, j));
+        } else {
+            assert(k == 0 && y < 4294967296 ==> y << k == y) by (bit_vector);
+        }
+    }
+
+    #[summary("The buffer holds the next k bits, or the input ends and the missing ones are zeros")]
+    proof fn padded(b: &Bits, inp: &[u8], k: u64)
+        requires reads(b, inp), b.count >= 32 || b.next == inp.len(), k <= 32,
+        ensures tail(b.buf, k) == low(inp, place(b), k),
+    {
+        if k <= b.count {
+            take_low(inp, place(b), b.count, k);
+        } else {
+            join_low(inp, place(b), b.count, k - b.count);
+            past(inp, 8 * b.next, k - b.count);
+            drop_low(inp, place(b), b.count, b.count);
+            assert(low(inp, place(b) + b.count, 0) == 0);
+            word(inp, place(b), b.count);
+            join_zero(b.buf, b.count);
+            assert(low(inp, place(b), k) == b.buf);
+            take_low(inp, place(b), k, k);
+        }
+    }
+
+    #[summary("Past the end there are only zeros")]
+    #[uses(bit, byte)]
+    proof fn past(inp: &[u8], p: u64, n: u64)
+        requires small(inp), p >= 8 * inp.len(), n <= 62, p + n <= 9223372036854775936,
+        ensures low(inp, p, n) == 0,
+        decreases n,
+    {
+        if n > 0 {
+            past(inp, p + 1, n - 1);
+            zero(p % 8);
+        }
+    }
+
+    #[summary("The next k bits, with zeros past the end of the input")]
+    #[effects(pure)]
+    fn peek(b: &Bits, inp: &[u8], k: u32) -> (r: u64)
+        requires reads(b, inp), b.count >= 32 || b.next == inp.len(), k <= 32,
+        ensures r == low(inp, place(b), k),
+    {
+        proof {
+            padded(b, inp, k);
+            mask_is(b.buf, k);
+        }
+        b.buf & (1 << k) - 1
+    }
+
+    #[summary("The number of the next unread bit")]
+    spec fn place(b: &Bits) -> i64 {
+        8 * b.next - b.count
+    }
+
+    #[summary("b is a reader of inp: it holds the bits before the next byte to load")]
+    spec fn reads(b: &Bits, inp: &[u8]) -> bool {
+        small(inp) && b.next <= inp.len() && b.count <= 62 && b.count <= 8 * b.next && b.buf == low(inp, 8 * b.next - b.count, b.count)
+    }
+
+    proof fn shr_is(x: u64, k: u32)
+        requires k < 64,
+        ensures x >> k == half(x, k),
+        decreases k,
+    {
+        if k > 0 {
+            let h: u64 = x / 2;
+            let j: u32 = k - 1;
+            assert(k > 0 && k < 64 && h == x / 2 && j == k - 1 ==> x >> k == h >> j) by (bit_vector);
+            shr_is(h, j);
+            assert(half(x, k) == half(h, j));
+        } else {
+            assert(k == 0 ==> x >> k == x) by (bit_vector);
+        }
+    }
+
+    #[summary("Passes over k bits")]
+    #[effects(pure)]
+    #[uses(small)]
+    fn skip(b: &mut Bits, inp: &[u8], k: u32) -> ()
+        requires reads(b, inp), k <= b.count,
+        ensures reads(b, inp), place(b) == place(old(b)) + k, b.next == old(b).next, b.count == old(b).count - k,
+    {
+        proof {
+            drop_low(inp, place(b), b.count, k);
+            shr_is(b.buf, k);
+        }
+        b.buf = b.buf >> k;
+        b.count = b.count - k;
+    }
+
+    #[summary("A length for which every bit has a number")]
+    spec fn small(inp: &[u8]) -> bool {
+        inp.len() <= 576460752303423488
+    }
+
+    #[summary("A reader at the byte i")]
+    #[effects(pure)]
+    #[uses(low)]
+    fn start(inp: &[u8], i: usize) -> (r: Bits)
+        requires small(inp), i <= inp.len(),
+        ensures reads(&r, inp), place(&r) == 8 * i,
+    {
+        Bits { buf: 0, count: 0, next: i }
+    }
+
+    proof fn step(x: u64, i: u64)
+        requires i < 64,
+        ensures half(x, i + 1) == half(x, i) / 2, half(x, i) >= 0, half(x, i) <= x,
+        decreases i,
+    {
+        if i > 0 {
+            step(x / 2, i - 1);
+        }
+    }
+
+    #[summary("The k lowest bits of x")]
+    spec fn tail(x: u64, k: u64) -> u64
+        decreases k,
+    {
+        if k == 0 {
+            0
+        } else {
+            x % 2 + 2 * tail(x / 2, k - 1)
+        }
+    }
+
+    #[summary("Ten bits are the rest modulo 1024")]
+    proof fn tail_ten(x: u64)
+        ensures tail(x, 10) == x % 1024,
+    {
+        mask_is(x, 10);
+        assert(x & (1 << 10) - 1 == x % 1024) by (bit_vector);
+    }
+
+    #[summary("Reads k bits that are in the buffer")]
+    #[effects(pure)]
+    fn take(b: &mut Bits, inp: &[u8], k: u32) -> (r: u64)
+        requires reads(b, inp), k <= b.count, k <= 32,
+        ensures reads(b, inp), r == low(inp, place(old(b)), k), place(b) == place(old(b)) + k, b.next == old(b).next, b.count == old(b).count - k,
+    {
+        proof {
+            taken(b, inp, k);
+            mask_is(b.buf, k);
+        }
+        let v: u64 = b.buf & (1 << k) - 1;
+        skip(b, inp, k);
+        v
+    }
+
+    #[uses(bit)]
+    proof fn take_low(inp: &[u8], p: u64, n: u64, k: u64)
+        requires k <= n, n <= 62, p + n <= 9223372036854775808,
+        ensures tail(low(inp, p, n), k) == low(inp, p, k),
+        decreases k,
+    {
+        word(inp, p, n);
+        if k > 0 {
+            word(inp, p + 1, n - 1);
+            take_low(inp, p + 1, n - 1, k - 1);
+            assert(low(inp, p, n) / 2 == low(inp, p + 1, n - 1));
+        }
+    }
+
+    #[summary("The lowest bits of the buffer are the next bits")]
+    #[uses(small)]
+    proof fn taken(b: &Bits, inp: &[u8], k: u64)
+        requires reads(b, inp), k <= b.count,
+        ensures tail(b.buf, k) == low(inp, place(b), k),
+    {
+        take_low(inp, place(b), b.count, k);
+    }
+
+    #[summary("The ten lowest bits of the buffer are the first ten of the next fifteen")]
+    #[uses(small)]
+    proof fn ten_of(b: &Bits, inp: &[u8])
+        requires reads(b, inp), b.count >= 32 || b.next == inp.len(),
+        ensures b.buf & 1023 == low(inp, place(b), 15) % 1024, low(inp, place(b), 15) >= 0, low(inp, place(b), 15) < 32768,
+    {
+        padded(b, inp, 10);
+        tail_ten(b.buf);
+        fits(inp, place(b), 15);
+        assert((1 << 15) - 1 == 32767) by (bit_vector);
+        take_low(inp, place(b), 15, 10);
+        tail_ten(low(inp, place(b), 15));
+    }
+
+    #[summary("Up to 62 bits fit in a u64 and an i64")]
+    proof fn word(inp: &[u8], p: u64, n: u64)
+        requires n <= 62, p + n <= 9223372036854775936,
+        ensures low(inp, p, n) >= 0, low(inp, p, n) <= 9223372036854775807,
+    {
+        fits(inp, p, n);
+    }
+
+    proof fn zero(k: u64)
+        ensures half(0, k) == 0,
+        decreases k,
+    {
+        if k > 0 {
+            zero(k - 1);
+        }
+    }
+}

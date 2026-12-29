@@ -1,0 +1,731 @@
+#[summary("Reading tar archives that are in memory (the Rust crate tar): the headers, the members in order with their long names, and whether a name stays inside a directory")]
+mod tar {
+    #[summary("A member: the kind (the type byte, 48 for the older 0), the position of its header, its data from start to end, the position of the header after it, and where its name and the name it links to are when they are not in the header")]
+    struct Entry { kind: u8, at: usize, start: usize, end: usize, next: usize, name: Option<Span>, link: Option<Span> }
+
+    #[summary("Why an archive cannot be read: a header that is cut off (Block), a header whose checksum is not its own (Checksum), a number that is not one (Number), data that runs past the end (Truncated), a header that says something of a member that does not follow (Alone), that says it twice (Twice) or with a global header between (Between), or a sparse file, which is not read here (Sparse)")]
+    enum Error { Alone, Between, Block, Checksum, Number, Sparse, Truncated, Twice }
+
+    #[summary("One header and where its data is: the kind (the type byte, 48 for the older 0), the position of the header, the data from start to end, and the position of the header after it")]
+    struct Raw { kind: u8, at: usize, start: usize, end: usize, next: usize }
+
+    #[summary("The bytes from from to to")]
+    struct Span { from: usize, to: usize }
+
+    #[summary("The eight bytes from a on as one number, the highest first")]
+    spec fn big(s: &[u8], a: usize) -> u64 {
+        s[a] * 72057594037927936 + s[a + 1] * 281474976710656 + s[a + 2] * 1099511627776 + s[a + 3] * 4294967296 + s[a + 4] * 16777216 + s[a + 5] * 65536 + s[a + 6] * 256 + s[a + 7]
+    }
+
+    #[effects(pure)]
+    fn big_at(s: &[u8], a: usize) -> (r: u64)
+        requires a + 8 <= s.len(),
+        ensures r == big(s, a),
+    {
+        s[a] as u64 * 72057594037927936 + s[a + 1] as u64 * 281474976710656 + s[a + 2] as u64 * 1099511627776 + s[a + 3] as u64 * 4294967296 + s[a + 4] as u64 * 16777216 + s[a + 5] as u64 * 65536 + s[a + 6] as u64 * 256 + s[a + 7] as u64
+    }
+
+    #[summary("Whether the header at a has the checksum it states, summing bytes as numbers from 0 to 255 or, as some old programs did, from -128 to 127")]
+    #[effects(pure)]
+    fn checked(s: &[u8], a: usize, c: u64) -> (r: bool)
+        requires a + 512 <= s.len(),
+        ensures r == (sum(s, a, 512) == c || sum(s, a, 512) == c + 256 * high(s, a, 512)),
+    {
+        let mut t: u64 = 0;
+        let mut h: u64 = 0;
+        let n: usize = 512;
+        for k in 0..n
+            invariant a + 512 <= s.len(), t == sum(s, a, k), h == high(s, a, k), t <= 255 * k, h <= k,
+        {
+            if 148 <= k && k < 156 {
+                t = t + 32;
+            } else {
+                t = t + s[a + k] as u64;
+                if s[a + k] >= 128 {
+                    h = h + 1;
+                }
+            }
+        }
+        t == c || t >= 256 * h && t - 256 * h == c
+    }
+
+    #[effects(pure)]
+    fn choose_text(s: &[u8], long: Option<Span>, pax: Option<Span>, key: &str) -> (r: Option<Span>)
+        requires inside(s, pax),
+        ensures r == chosen(s, long, pax, key), inside(s, long) ==> inside(s, r),
+    {
+        match long {
+            None => match pax { None => None, Some(p) => value_at(s, p.from, p.to, key, false), },
+            Some(l) => Some(l),
+        }
+    }
+
+    #[summary("What the long name long and the pax records pax say of the text with that key: the long name, or else the first record")]
+    spec fn chosen(s: &[u8], long: Option<Span>, pax: Option<Span>, key: &str) -> Option<Span> {
+        match long {
+            None => match pax { None => None, Some(p) => value(s, p.from, p.to, key, false), },
+            Some(l) => Some(l),
+        }
+    }
+
+    #[summary("The two bytes at i are a component `..` of the name v: a / or an end of v on both sides")]
+    spec fn climbs(v: &[u8], i: usize) -> bool {
+        i + 1 < v.len() && v[i] == 46 && v[i + 1] == 46 && (i == 0 || v[i - 1] == 47) && (i + 2 == v.len() || v[i + 2] == 47)
+    }
+
+    #[summary("The number that the bytes from i to e state in decimal, after an optional +")]
+    spec fn count(s: &[u8], i: usize, e: usize) -> Option<u64> {
+        if i < e && s[i] == 43 {
+            if i + 1 < e {
+                decimal(s, i + 1, e, 0)
+            } else {
+                None
+            }
+        } else {
+            if i < e {
+                decimal(s, i, e, 0)
+            } else {
+                None
+            }
+        }
+    }
+
+    #[effects(pure)]
+    fn count_at(s: &[u8], a: usize, e: usize) -> (r: Option<u64>)
+        requires a <= e, e <= s.len(),
+        ensures r == count(s, a, e),
+    {
+        let mut d: usize = a;
+        if a < e && s[a] == 43 {
+            d = a + 1;
+        }
+        if d == e {
+            return None;
+        }
+        let from: usize = d;
+        let mut v: u64 = 0;
+        while d < e
+            invariant from <= d, d <= e, e <= s.len(), decimal(s, from, e, 0) == decimal(s, d, e, v),
+            decreases e - d,
+        {
+            if s[d] < 48 || s[d] > 57 || v > 1844674407370955161 || v == 1844674407370955161 && s[d] > 53 {
+                return None;
+            }
+            v = v * 10 + (s[d] - 48) as u64;
+            d = d + 1;
+        }
+        Some(v)
+    }
+
+    #[summary("The decimal digits from i to e after the value v, none when one is no digit or the value needs more than 64 bits")]
+    spec fn decimal(s: &[u8], i: usize, e: usize, v: u64) -> Option<u64>
+        decreases e - i,
+    {
+        if i >= e {
+            Some(v)
+        } else if 48 <= s[i] && s[i] <= 57 && (v < 1844674407370955161 || v == 1844674407370955161 && s[i] <= 53) {
+            decimal(s, i + 1, e, v * 10 + (s[i] - 48))
+        } else {
+            None
+        }
+    }
+
+    #[summary("The member at position at of the archive s, 0 for the first and the next of a member for the one after it: none at the end. The headers before it that give it a long name are read with it")]
+    #[effects(pure)]
+    fn entry(s: &[u8], at: usize) -> (r: Result<Option<Entry>, Error>)
+        ensures r == walk(s, at, None, None, None), match r { Ok(o) => match o { None => true, Some(m) => within(s, &m) && at < m.next, }, Err(e) => true, },
+    {
+        let mut i: usize = at;
+        let mut name: Option<Span> = None;
+        let mut link: Option<Span> = None;
+        let mut pax: Option<Span> = None;
+        while i <= s.len()
+            invariant at <= i, walk(s, at, None, None, None) == walk(s, i, name, link, pax), inside(s, name), inside(s, link), inside(s, pax),
+            decreases s.len() + 1 - i,
+        {
+            let h: Raw = match raw(s, i, size_of(s, pax)) {
+                Ok(x) => match x { None => { return if some(name) || some(link) || some(pax) { Err(Error::Alone) } else { Ok(None) }; }, Some(h) => h, },
+                Err(e) => { return Err(e); },
+            };
+            if h.kind == 103 && (some(name) || some(link) || some(pax)) {
+                return Err(Error::Between);
+            }
+            let k: bool = is_known(s, i);
+            if h.kind == 76 && k {
+                if some(name) {
+                    return Err(Error::Twice);
+                }
+                name = Some(trim(s, h.start, h.end));
+            } else if h.kind == 75 && k {
+                if some(link) {
+                    return Err(Error::Twice);
+                }
+                link = Some(trim(s, h.start, h.end));
+            } else if h.kind == 120 && k {
+                if some(pax) {
+                    return Err(Error::Twice);
+                }
+                pax = Some(Span { from: h.start, to: h.end });
+            } else if h.kind == 83 {
+                return Err(Error::Sparse);
+            } else {
+                return Ok(Some(Entry { kind: h.kind, at: i, start: h.start, end: h.end, next: h.next, name: choose_text(s, name, pax, "path"), link: choose_text(s, link, pax, "linkpath") }));
+            }
+            i = h.next;
+        }
+        Err(Error::Truncated)
+    }
+
+    #[summary("Where the = of the pax record in the line from i to j is: a record is its own length in decimal (with the line feed after it), a space, a key, = and a value; j when the line is no record")]
+    spec fn equals(s: &[u8], i: usize, j: usize) -> usize {
+        let k: usize = first(s, i, j, 32);
+        if k < j && count(s, i, k) == Some(j - i + 1) {
+            first(s, k + 1, j, 61)
+        } else {
+            j
+        }
+    }
+
+    #[effects(pure)]
+    fn equals_at(s: &[u8], i: usize, j: usize) -> (r: usize)
+        requires i <= j, j <= s.len(),
+        ensures r == equals(s, i, j), i <= r, r <= j,
+    {
+        let k: usize = first_at(s, i, j, 32);
+        if k == j {
+            return j;
+        }
+        match count_at(s, i, k) {
+            None => j,
+            Some(n) => if n > 0 && n - 1 == (j - i) as u64 { first_at(s, k + 1, j, 61) } else { j },
+        }
+    }
+
+    #[effects(pure)]
+    fn extends(b: u8) -> (r: bool)
+        ensures r == extension(b),
+    {
+        b == 76 || b == 75 || b == 120 || b == 103
+    }
+
+    #[summary("The kinds that speak of the member after them: L and K (GNU, a long name and a long link name), x and g (pax, for one member and for all)")]
+    spec fn extension(b: u8) -> bool {
+        b == 76 || b == 75 || b == 120 || b == 103
+    }
+
+    #[summary("The number that the field of n bytes at a states in octal: up to its first 0, without the white space around it, after an optional +")]
+    spec fn field(s: &[u8], a: usize, n: usize) -> Option<u64> {
+        let z: usize = first(s, a, a + n, 0);
+        let i: usize = left(s, a, z);
+        let j: usize = right(s, i, z);
+        let d: usize = if i < j && s[i] == 43 {
+            i + 1
+        } else {
+            i
+        };
+        if d < j {
+            octal(s, d, j, 0)
+        } else {
+            None
+        }
+    }
+
+    #[effects(pure)]
+    fn field_at(s: &[u8], a: usize, n: usize) -> (r: Option<u64>)
+        requires a + n <= s.len(),
+        ensures r == field(s, a, n),
+    {
+        let z: usize = first_at(s, a, a + n, 0);
+        let mut i: usize = a;
+        while i < z && is_space(s[i])
+            invariant a <= i, i <= z, z <= s.len(), left(s, a, z) == left(s, i, z),
+            decreases z - i,
+        {
+            i = i + 1;
+        }
+        let mut j: usize = z;
+        while i < j && is_space(s[j - 1])
+            invariant i <= j, j <= z, z <= s.len(), right(s, i, z) == right(s, i, j),
+            decreases j - i,
+        {
+            j = j - 1;
+        }
+        let mut d: usize = i;
+        if i < j && s[i] == 43 {
+            d = i + 1;
+        }
+        if d == j {
+            return None;
+        }
+        let from: usize = d;
+        let mut v: u64 = 0;
+        while d < j
+            invariant from <= d, d <= j, j <= s.len(), octal(s, from, j, 0) == octal(s, d, j, v),
+            decreases j - d,
+        {
+            if s[d] < 48 || s[d] > 55 || v >= 2305843009213693952 {
+                return None;
+            }
+            v = v * 8 + (s[d] - 48) as u64;
+            d = d + 1;
+        }
+        Some(v)
+    }
+
+    #[summary("The first position from i on that holds the byte b, e when none does")]
+    spec fn first(s: &[u8], i: usize, e: usize, b: u8) -> usize
+        decreases e - i,
+    {
+        if i < e && s[i] != b {
+            first(s, i + 1, e, b)
+        } else {
+            i
+        }
+    }
+
+    #[effects(pure)]
+    fn first_at(s: &[u8], a: usize, e: usize, b: u8) -> (r: usize)
+        requires a <= e, e <= s.len(),
+        ensures r == first(s, a, e, b), a <= r, r <= e,
+    {
+        let mut i: usize = a;
+        while i < e && s[i] != b
+            invariant a <= i, i <= e, e <= s.len(), first(s, a, e, b) == first(s, i, e, b),
+            decreases e - i,
+        {
+            i = i + 1;
+        }
+        i
+    }
+
+    #[summary("How many of the first k bytes of the header at a are 128 or more, outside the checksum")]
+    spec fn high(s: &[u8], a: usize, k: usize) -> u64
+        decreases k,
+    {
+        if k == 0 {
+            0
+        } else {
+            high(s, a, k - 1) + (if (k - 1 < 148 || 156 <= k - 1) && s[a + k - 1] >= 128 { 1 } else { 0 })
+        }
+    }
+
+    #[summary("p, when there is one, is a part of s")]
+    spec fn inside(s: &[u8], p: Option<Span>) -> bool {
+        match p {
+            None => true,
+            Some(q) => q.from <= q.to && q.to <= s.len(),
+        }
+    }
+
+    #[summary("Whether the name v, put after a directory and a /, names nothing outside it as a text")]
+    #[effects(pure)]
+    fn is_inside(v: &[u8]) -> (r: bool)
+        ensures r == stays(v),
+    {
+        if v.len() == 0 || v[0] == 47 {
+            return false;
+        }
+        for i in 0..v.len()
+            invariant forall|j: usize| j < i ==> #[trigger] v[j] != 0 && !climbs(v, j),
+        {
+            if v[i] == 0 || v[i] == 46 && v.len() - i > 1 && v[i + 1] == 46 && (i == 0 || v[i - 1] == 47) && (v.len() - i == 2 || v[i + 2] == 47) {
+                return false;
+            }
+        }
+        true
+    }
+
+    #[effects(pure)]
+    fn is_keyed(s: &[u8], i: usize, q: usize, key: &str) -> (r: bool)
+        requires i <= q, q <= s.len(),
+        ensures r == keyed(s, i, q, key),
+    {
+        let k: usize = first_at(s, i, q, 32);
+        if k == q || q - k - 1 != key.len() {
+            return false;
+        }
+        for m in 0..key.len()
+            invariant k < q, q <= s.len(), q - k - 1 == key.len(), forall|h: usize| h < m ==> #[trigger] key.as_bytes()[h] == s[k + 1 + h],
+        {
+            if key.as_bytes()[m] != s[k + 1 + m] {
+                return false;
+            }
+        }
+        true
+    }
+
+    #[effects(pure)]
+    fn is_known(s: &[u8], a: usize) -> (r: bool)
+        requires a + 512 <= s.len(),
+        ensures r == known(s, a),
+    {
+        s[a + 257] == 117 && s[a + 258] == 115 && s[a + 259] == 116 && s[a + 260] == 97 && s[a + 261] == 114 && (s[a + 262] == 32 && s[a + 263] == 32 && s[a + 264] == 0 || s[a + 262] == 0 && s[a + 263] == 48 && s[a + 264] == 48)
+    }
+
+    #[effects(pure)]
+    fn is_space(b: u8) -> (r: bool)
+        ensures r == space(b),
+    {
+        b == 32 || 9 <= b && b <= 13
+    }
+
+    #[effects(pure)]
+    fn is_zero(s: &[u8], a: usize) -> (r: bool)
+        requires a + 512 <= s.len(),
+        ensures r == zeros(s, a),
+    {
+        let n: usize = 512;
+        for k in 0..n
+            invariant a + 512 <= s.len(), forall|j: usize| a <= j && j < a + k ==> #[trigger] s[j] == 0,
+        {
+            if s[a + k] != 0 {
+                return false;
+            }
+        }
+        true
+    }
+
+    #[effects(alloc)]
+    fn join(s: &[u8], a: usize, b: usize, c: usize, d: usize) -> (r: Vec<u8>)
+        requires a <= b, b <= s.len(), c <= d, d <= s.len(),
+        ensures joined(r.as_slice(), s, a, b, c, d),
+    {
+        let mut v: Vec<u8> = Vec::new();
+        for k in a..b
+            invariant b <= s.len(), v.len() == k - a, forall|j: usize| j < v.len() ==> #[trigger] v[j] == s[a + j],
+        {
+            v.push(s[k]);
+        }
+        if a < b {
+            v.push(47);
+        }
+        let n: usize = v.len();
+        for k in c..d
+            invariant a <= b, b <= s.len(), d <= s.len(), n == (if a < b { b - a + 1 } else { 0 }), v.len() == n + (k - c), a < b ==> v[b - a] == 47, forall|j: usize| j < b - a ==> #[trigger] v[j] == s[a + j], forall|j: usize| n <= j && j < v.len() ==> #[trigger] v[j] == s[c + (j - n)],
+        {
+            v.push(s[k]);
+        }
+        v
+    }
+
+    #[summary("v is the bytes of s from a to b and from c to d with a / between them, or only the second when the first are none")]
+    spec fn joined(v: &[u8], s: &[u8], a: usize, b: usize, c: usize, d: usize) -> bool {
+        if a < b {
+            v.len() == b - a + 1 + (d - c) && v[b - a] == 47 && (forall|k: usize| k < b - a ==> #[trigger] v[k] == s[a + k]) && (forall|k: usize| b - a < k && k < v.len() ==> #[trigger] v[k] == s[c + (k - (b - a) - 1)])
+        } else {
+            v.len() == d - c && (forall|k: usize| k < v.len() ==> #[trigger] v[k] == s[c + k])
+        }
+    }
+
+    #[summary("The key of the record whose = is at q in the line from i on is the text key")]
+    spec fn keyed(s: &[u8], i: usize, q: usize, key: &str) -> bool {
+        let k: usize = first(s, i, q, 32);
+        q - k - 1 == key.len() && (forall|m: usize| m < key.len() ==> #[trigger] key.as_bytes()[m] == s[k + 1 + m])
+    }
+
+    #[summary("The header at a says it is of the GNU or of the ustar form")]
+    spec fn known(s: &[u8], a: usize) -> bool {
+        s[a + 257] == 117 && s[a + 258] == 115 && s[a + 259] == 116 && s[a + 260] == 97 && s[a + 261] == 114 && (s[a + 262] == 32 && s[a + 263] == 32 && s[a + 264] == 0 || s[a + 262] == 0 && s[a + 263] == 48 && s[a + 264] == 48)
+    }
+
+    #[summary("The first position from i on that holds no white space, e when all do")]
+    spec fn left(s: &[u8], i: usize, e: usize) -> usize
+        decreases e - i,
+    {
+        if i < e && space(s[i]) {
+            left(s, i + 1, e)
+        } else {
+            i
+        }
+    }
+
+    #[summary("The name that the member m of the archive s links to, as bytes: none when the header has none")]
+    #[effects(alloc)]
+    #[uses(inside)]
+    fn link_name(s: &[u8], m: &Entry) -> (r: Option<Vec<u8>>)
+        requires within(s, m),
+        ensures linked(r, s, m),
+    {
+        match m.link {
+            None => { let a: usize = m.at + 157; if s[a] == 0 { return None; } Some(join(s, 0, 0, a, first_at(s, a, m.at + 257, 0))) },
+            Some(p) => Some(join(s, 0, 0, p.from, p.to)),
+        }
+    }
+
+    #[summary("v is the name that the member m links to: the long one, or the header's, and none when that is empty")]
+    spec fn linked(v: Option<Vec<u8>>, s: &[u8], m: &Entry) -> bool {
+        match m.link {
+            None => match v { None => s[m.at + 157] == 0, Some(w) => s[m.at + 157] != 0 && joined(w.as_slice(), s, 0, 0, m.at + 157, first(s, m.at + 157, m.at + 257, 0)), },
+            Some(p) => match v { None => false, Some(w) => joined(w.as_slice(), s, 0, 0, p.from, p.to), },
+        }
+    }
+
+    #[summary("v is the name of the member m: the long one, or the header's, of 100 bytes at most, after the ustar form's part of 155 before it")]
+    spec fn named(v: &[u8], s: &[u8], m: &Entry) -> bool {
+        match m.name {
+            None => joined(v, s, m.at + 345, if ustar(s, m.at) { first(s, m.at + 345, m.at + 500, 0) } else { m.at + 345 }, m.at, first(s, m.at, m.at + 100, 0)),
+            Some(p) => joined(v, s, p.from, p.from, p.from, p.to),
+        }
+    }
+
+    #[summary("The digits from i to e in octal after the value v, none when one is no octal digit or the value needs more than 64 bits")]
+    spec fn octal(s: &[u8], i: usize, e: usize, v: u64) -> Option<u64>
+        decreases e - i,
+    {
+        if i >= e {
+            Some(v)
+        } else if 48 <= s[i] && s[i] <= 55 && v < 2305843009213693952 {
+            octal(s, i + 1, e, v * 8 + (s[i] - 48))
+        } else {
+            None
+        }
+    }
+
+    #[summary("The name of the member m of the archive s, as bytes")]
+    #[effects(alloc)]
+    #[uses(inside, ustar)]
+    fn path(s: &[u8], m: &Entry) -> (r: Vec<u8>)
+        requires within(s, m),
+        ensures named(r.as_slice(), s, m),
+    {
+        match m.name {
+            None => { let a: usize = m.at + 345; let b: usize = if is_known(s, m.at) && s[m.at + 262] == 0 { first_at(s, a, m.at + 500, 0) } else { a }; join(s, a, b, m.at, first_at(s, m.at, m.at + 100, 0)) },
+            Some(p) => join(s, p.from, p.from, p.from, p.to),
+        }
+    }
+
+    #[summary("The header at position at of the archive s, z being the size an extension states for its member (it counts, unless the header is an extension itself): none at the end of the archive or at a block of zeros")]
+    #[effects(pure)]
+    #[uses(stated)]
+    fn raw(s: &[u8], at: usize, z: Option<u64>) -> (r: Result<Option<Raw>, Error>)
+        ensures r == raw_from(s, at, z), match r { Ok(o) => match o { None => true, Some(h) => at + 512 <= s.len() && h.start <= h.end && h.end <= s.len() && at < h.next, }, Err(e) => true, },
+    {
+        if at > s.len() {
+            return Err(Error::Truncated);
+        }
+        if at == s.len() {
+            return Ok(None);
+        }
+        if s.len() - at < 512 {
+            return Err(Error::Block);
+        }
+        if is_zero(s, at) {
+            return Ok(None);
+        }
+        let c: u64 = match field_at(s, at + 148, 8) {
+            None => { return Err(Error::Number); },
+            Some(c) => c,
+        };
+        if !checked(s, at, c) {
+            return Err(Error::Checksum);
+        }
+        let own: u64 = match size_at(s, at) {
+            None => { return Err(Error::Number); },
+            Some(own) => own,
+        };
+        let n: u64 = match z {
+            None => own,
+            Some(x) => if extends(s[at + 156]) { own } else { x },
+        };
+        let start: usize = at + 512;
+        if n > (s.len() - start) as u64 {
+            return Err(Error::Truncated);
+        }
+        let end: usize = start + n as usize;
+        let kind: u8 = if s[at + 156] == 0 {
+            48
+        } else {
+            s[at + 156]
+        };
+        Ok(Some(Raw { kind: kind, at: at, start: start, end: end, next: start + (n as usize + 511) / 512 * 512 }))
+    }
+
+    #[summary("What the header at position at of the archive s says, with the size z that an extension states")]
+    spec fn raw_from(s: &[u8], at: usize, z: Option<u64>) -> Result<Option<Raw>, Error> {
+        if at > s.len() {
+            Err(Error::Truncated)
+        } else if at == s.len() {
+            Ok(None)
+        } else if s.len() - at < 512 {
+            Err(Error::Block)
+        } else if zeros(s, at) {
+            Ok(None)
+        } else {
+            match field(s, at + 148, 8) {
+                None => Err(Error::Number),
+                Some(c) => if sum(s, at, 512) != c && sum(s, at, 512) != c + 256 * high(s, at, 512) { Err(Error::Checksum) } else { match size(s, at) { None => Err(Error::Number), Some(n) => if at + 512 + stated(s[at + 156], n, z) > s.len() { Err(Error::Truncated) } else { Ok(Some(Raw { kind: if s[at + 156] == 0 { 48 } else { s[at + 156] }, at: at, start: at + 512, end: at + 512 + stated(s[at + 156], n, z) as usize, next: at + 512 + (stated(s[at + 156], n, z) as usize + 511) / 512 * 512 })) }, } },
+            }
+        }
+    }
+
+    #[summary("The position after the last one before j, from i on, that holds no white space, i when all do")]
+    spec fn right(s: &[u8], i: usize, j: usize) -> usize
+        decreases j - i,
+    {
+        if i < j && space(s[j - 1]) {
+            right(s, i, j - 1)
+        } else {
+            j
+        }
+    }
+
+    #[summary("The size that the header at a states: in octal, or in binary when its first byte is 128 or more, of which the last eight bytes count")]
+    spec fn size(s: &[u8], a: usize) -> Option<u64> {
+        if s[a + 124] >= 128 {
+            Some(big(s, a + 128))
+        } else {
+            field(s, a + 124, 12)
+        }
+    }
+
+    #[effects(pure)]
+    fn size_at(s: &[u8], a: usize) -> (r: Option<u64>)
+        requires a + 512 <= s.len(),
+        ensures r == size(s, a),
+    {
+        if s[a + 124] >= 128 {
+            Some(big_at(s, a + 128))
+        } else {
+            field_at(s, a + 124, 12)
+        }
+    }
+
+    #[effects(pure)]
+    fn size_of(s: &[u8], pax: Option<Span>) -> (r: Option<u64>)
+        requires inside(s, pax),
+        ensures r == sized(s, pax),
+    {
+        match pax {
+            None => None,
+            Some(p) => match value_at(s, p.from, p.to, "size", true) { None => None, Some(v) => count_at(s, v.from, v.to), },
+        }
+    }
+
+    #[summary("The size that the pax records pax state")]
+    spec fn sized(s: &[u8], pax: Option<Span>) -> Option<u64> {
+        match pax {
+            None => None,
+            Some(p) => match value(s, p.from, p.to, "size", true) { None => None, Some(v) => count(s, v.from, v.to), },
+        }
+    }
+
+    #[effects(pure)]
+    fn some(p: Option<Span>) -> (r: bool)
+        ensures r == (p != None),
+    {
+        match p {
+            None => false,
+            Some(q) => true,
+        }
+    }
+
+    #[summary("b is an ASCII space, tab, line feed, vertical tab, form feed or carriage return")]
+    spec fn space(b: u8) -> bool {
+        b == 32 || 9 <= b && b <= 13
+    }
+
+    #[summary("The size of the data after a header of kind b: its own n, or z when an extension states it")]
+    spec fn stated(b: u8, n: u64, z: Option<u64>) -> u64 {
+        match z {
+            None => n,
+            Some(x) => if extension(b) { n } else { x },
+        }
+    }
+
+    #[summary("The name v, put after a directory and a /, names nothing outside it as a text: it is not empty, does not begin with /, holds no byte 0 and has no component `..`. A symbolic link that is already in the directory can still lead out")]
+    spec fn stays(v: &[u8]) -> bool {
+        0 < v.len() && v[0] != 47 && (forall|i: usize| i < v.len() ==> #[trigger] v[i] != 0 && !climbs(v, i))
+    }
+
+    #[summary("The sum of the first k bytes of the header at a, with the eight of the checksum itself, from 148 on, taken as spaces")]
+    spec fn sum(s: &[u8], a: usize, k: usize) -> u64
+        decreases k,
+    {
+        if k == 0 {
+            0
+        } else {
+            sum(s, a, k - 1) + (if 148 <= k - 1 && k - 1 < 156 { 32 } else { s[a + k - 1] })
+        }
+    }
+
+    #[effects(pure)]
+    fn trim(s: &[u8], i: usize, e: usize) -> (r: Span)
+        requires e <= s.len(),
+        ensures r == trimmed(s, i, e),
+    {
+        Span { from: i, to: if i < e && s[e - 1] == 0 { e - 1 } else { e } }
+    }
+
+    #[summary("The bytes from i to e without a 0 at their end")]
+    spec fn trimmed(s: &[u8], i: usize, e: usize) -> Span {
+        Span { from: i, to: if i < e && s[e - 1] == 0 { e - 1 } else { e } }
+    }
+
+    #[summary("The header at a is of the ustar form, whose names can have a part before them at 345")]
+    spec fn ustar(s: &[u8], a: usize) -> bool {
+        known(s, a) && s[a + 262] == 0
+    }
+
+    #[summary("The value of the first pax record with that key in the lines from i to e, up to an empty line. A line that is no record is passed over, or ends the search when strict")]
+    spec fn value(s: &[u8], i: usize, e: usize, key: &str, strict: bool) -> Option<Span>
+        decreases e - i,
+    {
+        let j: usize = first(s, i, e, 10);
+        let q: usize = equals(s, i, j);
+        if i >= e || j <= i {
+            None
+        } else if q < j && keyed(s, i, q, key) {
+            Some(Span { from: q + 1, to: j })
+        } else if q >= j && strict {
+            None
+        } else {
+            value(s, j + 1, e, key, strict)
+        }
+    }
+
+    #[effects(pure)]
+    fn value_at(s: &[u8], a: usize, e: usize, key: &str, strict: bool) -> (r: Option<Span>)
+        requires a <= e, e <= s.len(),
+        ensures r == value(s, a, e, key, strict), match r { None => true, Some(p) => a <= p.from && p.from <= p.to && p.to <= e, },
+    {
+        let mut i: usize = a;
+        while i < e
+            invariant a <= i, e <= s.len(), i <= e + 1, value(s, a, e, key, strict) == value(s, i, e, key, strict),
+            decreases e + 1 - i,
+        {
+            let j: usize = first_at(s, i, e, 10);
+            if j == i {
+                return None;
+            }
+            let q: usize = equals_at(s, i, j);
+            if q < j && is_keyed(s, i, q, key) {
+                return Some(Span { from: q + 1, to: j });
+            }
+            if q == j && strict {
+                return None;
+            }
+            i = j + 1;
+        }
+        None
+    }
+
+    #[summary("The member that the headers from at on give, when the headers before said the long name name, the long link name link and the pax records pax of it")]
+    spec fn walk(s: &[u8], at: usize, name: Option<Span>, link: Option<Span>, pax: Option<Span>) -> Result<Option<Entry>, Error>
+        decreases s.len() - at,
+    {
+        match raw_from(s, at, sized(s, pax)) {
+            Ok(o) => match o { None => if name == None && link == None && pax == None { Ok(None) } else { Err(Error::Alone) }, Some(h) => if at > s.len() || h.next <= at { Err(Error::Block) } else if h.kind == 103 && (name != None || link != None || pax != None) { Err(Error::Between) } else if h.kind == 76 && known(s, at) { if name == None { walk(s, h.next, Some(trimmed(s, h.start, h.end)), link, pax) } else { Err(Error::Twice) } } else if h.kind == 75 && known(s, at) { if link == None { walk(s, h.next, name, Some(trimmed(s, h.start, h.end)), pax) } else { Err(Error::Twice) } } else if h.kind == 120 && known(s, at) { if pax == None { walk(s, h.next, name, link, Some(Span { from: h.start, to: h.end })) } else { Err(Error::Twice) } } else if h.kind == 83 { Err(Error::Sparse) } else { Ok(Some(Entry { kind: h.kind, at: at, start: h.start, end: h.end, next: h.next, name: chosen(s, name, pax, "path"), link: chosen(s, link, pax, "linkpath") })) }, },
+            Err(e) => Err(e),
+        }
+    }
+
+    #[summary("The header and the data of the member m are in s, and so are its names that are not in the header")]
+    spec fn within(s: &[u8], m: &Entry) -> bool {
+        m.at + 512 <= s.len() && m.start <= m.end && m.end <= s.len() && inside(s, m.name) && inside(s, m.link)
+    }
+
+    #[summary("The 512 bytes from a on are all 0")]
+    spec fn zeros(s: &[u8], a: usize) -> bool {
+        forall|j: usize| a <= j && j < a + 512 ==> #[trigger] s[j] == 0
+    }
+}

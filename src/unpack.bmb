@@ -1,0 +1,191 @@
+#[summary("gotgan unpack ARCHIVE DIR: writes the files of a gzip-compressed tar archive into a new directory. Everything is read and judged before the first file is written")]
+mod unpack {
+    #[summary("The most bytes an archive may hold when it is decompressed (512 MiB)")]
+    const MOST: usize = 536870912;
+
+    #[summary("What is written: a directory, or a file with the bytes of the archive from start to end; path is its name below the directory")]
+    struct Item { path: String, dir: bool, start: usize, end: usize }
+
+    #[summary("The directory that the file path is in: what stands before its last /")]
+    #[effects(alloc)]
+    fn above(path: &str) -> String {
+        let mut k: usize = path.len();
+        while k > 0
+            invariant k <= path.len(),
+            decreases k,
+        {
+            k = k - 1;
+            if path.as_bytes()[k] == 47 {
+                return text::part(path, 0, k);
+            }
+        }
+        String::new()
+    }
+
+    spec fn all_kept(s: &[u8], v: &[Item]) -> bool {
+        forall|k: usize| k < v.len() ==> #[trigger] is_kept(s, &v[k])
+    }
+
+    #[effects(alloc)]
+    fn gzip_reason(e: &gzip::Error) -> String {
+        match e {
+            gzip::Error::Body(w) => match w { inflate::Reason::Data => String::from("its compressed data is wrong"), inflate::Reason::Short => String::from("its compressed data is cut off"), inflate::Reason::Limit => String::from("it holds more than 512 MiB"), inflate::Reason::Checksum => String::from("its checksum is wrong"), },
+            gzip::Error::Checksum => String::from("its checksum is wrong"),
+            gzip::Error::Header => String::from("it is not gzip data"),
+            gzip::Error::Long => String::from("a text in its header is too long"),
+            gzip::Error::Short => String::from("it is cut off"),
+        }
+    }
+
+    #[summary("m stays below the directory it is written into: its path is not empty, does not begin with /, holds no byte 0 and has no component ..; and its data is in the archive")]
+    spec fn is_kept(s: &[u8], m: &Item) -> bool {
+        tar::stays(m.path.as_bytes()) && m.start <= m.end && m.end <= s.len()
+    }
+
+    #[summary("What is written for the member m of the archive s, or why it is refused")]
+    #[effects(alloc)]
+    #[uses(is_kept, tar::within)]
+    fn item(s: &[u8], m: &tar::Entry) -> (r: Result<Item, String>)
+        requires tar::within(s, m),
+        ensures match r { Ok(i) => is_kept(s, &i), Err(w) => true, },
+    {
+        let p: String = match String::from_utf8(tar::path(s, m)) {
+            Ok(t) => t,
+            Err(x) => { return Err(String::from("a name in it is not UTF-8")); },
+        };
+        if !tar::is_inside(p.as_bytes()) {
+            return Err(text::cat3("the name `", p.as_str(), "` does not stay inside the directory"));
+        }
+        if m.kind != 48 && m.kind != 53 {
+            return Err(text::cat3("`", p.as_str(), "` is neither a file nor a directory"));
+        }
+        Ok(Item { path: p, dir: m.kind == 53, start: m.start, end: m.end })
+    }
+
+    #[summary("The items of the archive s in its order, or why it is refused: it is not read to its end, it holds something that is neither a file nor a directory, or a name does not stay below the directory. A global pax header names nothing and is passed over")]
+    #[effects(alloc)]
+    #[uses(all_kept)]
+    fn plan(s: &[u8]) -> (r: Result<Vec<Item>, String>)
+        ensures match r { Ok(v) => all_kept(s, v.as_slice()), Err(w) => true, },
+    {
+        let mut v: Vec<Item> = Vec::new();
+        let mut at: usize = 0;
+        while at <= s.len()
+            invariant all_kept(s, v.as_slice()),
+            decreases s.len() + 1 - at,
+        {
+            let m: tar::Entry = match tar::entry(s, at) {
+                Ok(o) => match o { None => { return Ok(v); }, Some(e) => e, },
+                Err(why) => { return Err(tar_reason(&why)); },
+            };
+            if m.kind != 103 {
+                match item(s, &m) {
+                    Ok(kept) => { v.push(kept); },
+                    Err(bad) => { return Err(bad); },
+                }
+            }
+            at = m.next;
+        }
+        Err(String::from("its last data is cut off"))
+    }
+
+    #[summary("Says on standard error why gotgan unpack stops at path")]
+    #[effects(alloc, io)]
+    fn stop(path: &str, why: &str) -> () {
+        eprint_str(text::cat5("gotgan: unpack: ", path, ": ", why, "\n").as_str());
+    }
+
+    #[effects(alloc)]
+    fn tar_reason(e: &tar::Error) -> String {
+        match e {
+            tar::Error::Alone => String::from("a header in it speaks of a member that does not follow"),
+            tar::Error::Between => String::from("a global header stands between a long name and its member"),
+            tar::Error::Block => String::from("a header in it is cut off"),
+            tar::Error::Checksum => String::from("the checksum of a header in it is wrong"),
+            tar::Error::Number => String::from("a header in it holds a size that is not a number"),
+            tar::Error::Sparse => String::from("it holds a sparse file"),
+            tar::Error::Truncated => String::from("its last data is cut off"),
+            tar::Error::Twice => String::from("a member in it has two long names"),
+        }
+    }
+
+    #[summary("gotgan unpack ARCHIVE DIR; gives the exit code: 0, or 2 when the archive or the directory is refused or cannot be read or written, after saying why on standard error. The directory must not exist")]
+    #[effects(alloc, io, nondet)]
+    fn unpack(archive: &str, dir: &str) -> i32 {
+        match std::fs::symlink_metadata(dir) {
+            Ok(there) => { stop(dir, "it exists already"); return 2; },
+            Err(e) => {},
+        }
+        let z: Vec<u8> = match std::fs::read(archive) {
+            Ok(b) => b,
+            Err(e) => { stop(archive, e.message.as_str()); return 2; },
+        };
+        if z.len() > MOST {
+            stop(archive, "it is larger than 512 MiB");
+            return 2;
+        }
+        let m: gzip::Member = match gzip::member(z.as_slice(), 0, MOST) {
+            Ok(g) => g,
+            Err(f) => { stop(archive, gzip_reason(&f.why).as_str()); return 2; },
+        };
+        if m.next != z.len() {
+            stop(archive, "something follows its compressed data");
+            return 2;
+        }
+        let v: Vec<Item> = match plan(m.data.as_slice()) {
+            Ok(items) => items,
+            Err(w) => { stop(archive, w.as_str()); return 2; },
+        };
+        if !write(m.data.as_slice(), v.as_slice(), dir) {
+            return 2;
+        }
+        let mut files: u64 = 0;
+        for k in 0..v.len()
+            invariant files <= k,
+        {
+            if !v[k].dir {
+                files = files + 1;
+            }
+        }
+        let mut r: String = text::row("unpack");
+        text::put_str(&mut r, "path", dir);
+        text::put_u64(&mut r, "files", files);
+        text::put_u64(&mut r, "bytes", m.data.len() as u64);
+        text::put_bool(&mut r, "ok", true);
+        text::emit(r.as_str());
+        0
+    }
+
+    #[summary("Writes the items v of the archive s below the new directory dir: no file that exists is written over")]
+    #[effects(alloc, io)]
+    #[uses(all_kept, is_kept)]
+    fn write(s: &[u8], v: &[Item], dir: &str) -> bool
+        requires all_kept(s, v),
+    {
+        match std::fs::create_dir_all(dir) {
+            Ok(u) => {},
+            Err(e) => { stop(dir, e.message.as_str()); return false; },
+        }
+        for k in 0..v.len() {
+            proof {
+                assert(is_kept(s, &v[k]));
+            }
+            let path: String = text::cat3(dir, "/", v[k].path.as_str());
+            let mut folder: String = path.clone();
+            if !v[k].dir {
+                folder = above(path.as_str());
+            }
+            match std::fs::create_dir_all(folder.as_str()) {
+                Ok(u) => {},
+                Err(e) => { stop(folder.as_str(), e.message.as_str()); return false; },
+            }
+            if !v[k].dir {
+                match std::fs::write_new(path.as_str(), &s[v[k].start..v[k].end]) {
+                    Ok(u) => {},
+                    Err(e) => { stop(path.as_str(), e.message.as_str()); return false; },
+                }
+            }
+        }
+        true
+    }
+}

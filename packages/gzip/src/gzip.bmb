@@ -1,0 +1,226 @@
+#[summary("Decoding of gzip data (RFC 1952) in memory (the reading side of the Rust crate flate2), on the package inflate")]
+mod gzip {
+    #[summary("Why data is no gzip member, with the output so far: it ends too early (Short), its header is none (Header), a text in its header is longer than 65,535 bytes (Long), its compressed data is wrong or its output longer than asked for (Body, with the reason), or a checksum or the length is not that of what was read (Checksum)")]
+    enum Error { Body(inflate::Reason), Checksum, Header, Long, Short }
+
+    #[summary("A member that was not read: why, where its compressed data begins (0 when its header is wrong), and the output so far")]
+    struct Failed { why: Error, body: usize, data: Vec<u8> }
+
+    #[summary("A member that was read: its output, where its compressed data begins, where its checksum is, and the position after it")]
+    struct Member { data: Vec<u8>, body: usize, tail: usize, next: usize }
+
+    #[summary("The position after the extra field at i, when the flags f say that there is one")]
+    spec fn after_extra(s: &[u8], f: u8, i: usize) -> Result<usize, Error> {
+        if !flag(f, 2) {
+            Ok(i)
+        } else if i + 2 > s.len() || i + 2 + two(s, i) > s.len() {
+            Err(Error::Short)
+        } else {
+            Ok(i + 2 + two(s, i) as usize)
+        }
+    }
+
+    #[summary("The position after the extra field, the name and the comment of the header at a with the flags f")]
+    spec fn after_fields(s: &[u8], a: usize, f: u8) -> Result<usize, Error> {
+        match after_extra(s, f, a + 10) {
+            Ok(i) => match after_text(s, flag(f, 3), i) { Ok(j) => after_text(s, flag(f, 4), j), Err(v) => Err(v), },
+            Err(w) => Err(w),
+        }
+    }
+
+    #[summary("The position after the text at i, when there is one")]
+    spec fn after_text(s: &[u8], there: bool, i: usize) -> Result<usize, Error> {
+        if there {
+            text_end(s, i, 0)
+        } else {
+            Ok(i)
+        }
+    }
+
+    #[summary("Whether bit k of the flags f is set")]
+    spec fn flag(f: u8, k: u32) -> bool {
+        f >> k & 1 == 1
+    }
+
+    #[summary("The number of four bytes at i, the lowest first")]
+    spec fn four(s: &[u8], i: usize) -> u32 {
+        s[i] + 256 * s[i + 1] + 65536 * s[i + 2] + 16777216 * s[i + 3]
+    }
+
+    #[effects(pure)]
+    fn four_at(s: &[u8], i: usize) -> (r: u32)
+        requires i + 4 <= s.len(),
+        ensures r == four(s, i),
+    {
+        s[i] as u32 + 256 * s[i + 1] as u32 + 65536 * s[i + 2] as u32 + 16777216 * s[i + 3] as u32
+    }
+
+    #[summary("The two bytes at e are the low half of the CRC-32 of the bytes from a to e")]
+    spec fn halved(s: &[u8], a: usize, e: usize) -> bool {
+        !std::crc32::run(0xffffffff, &s[a..e], e - a) & 0xffff == two(s, e)
+    }
+
+    #[summary("r is where the compressed data of the member at a begins, or why the header is wrong: two bytes 31 and 139, the method 8, flags of which the three highest are 0, six bytes, the fields that the flags name, and the low half of the header's CRC-32 when they say so")]
+    spec fn headed(s: &[u8], a: usize, r: Result<usize, Error>) -> bool {
+        if a + 10 > s.len() {
+            r == Err(Error::Short)
+        } else if s[a] != 31 || s[a + 1] != 139 || s[a + 2] != 8 || s[a + 3] >= 32 {
+            r == Err(Error::Header)
+        } else {
+            match after_fields(s, a, s[a + 3]) {
+                Ok(e) => if !flag(s[a + 3], 1) { r == Ok(e) } else if e + 2 > s.len() { r == Err(Error::Short) } else { r == Ok(e + 2) && halved(s, a, e) || r == Err(Error::Checksum) && !halved(s, a, e) },
+                Err(w) => r == Err(w),
+            }
+        }
+    }
+
+    #[effects(pure)]
+    #[uses(flag, halved, headed, std::crc32::checksum_of)]
+    fn header(s: &[u8], a: usize) -> (r: Result<usize, Error>)
+        requires a <= s.len(),
+        ensures headed(s, a, r), match r { Ok(e) => a < e && e <= s.len(), Err(w) => true, },
+    {
+        if s.len() - a < 10 {
+            return Err(Error::Short);
+        }
+        if s[a] != 31 || s[a + 1] != 139 || s[a + 2] != 8 || s[a + 3] >= 32 {
+            return Err(Error::Header);
+        }
+        let e: usize = skip_fields(s, a, s[a + 3])?;
+        if s[a + 3] >> 1 & 1 == 0 {
+            return Ok(e);
+        }
+        if s.len() - e < 2 {
+            return Err(Error::Short);
+        }
+        if std::crc32::checksum(&s[a..e]) & 0xffff != two_at(s, e) {
+            return Err(Error::Checksum);
+        }
+        Ok(e + 2)
+    }
+
+    #[summary("f is why there is no member at a: its header, or its compressed data, or what follows the data")]
+    spec fn is_failed(s: &[u8], a: usize, max: usize, f: &Failed) -> bool {
+        f.body == 0 && headed(s, a, Err(f.why)) || headed(s, a, Ok(f.body)) && (match inflate::blocks(s, 8 * f.body, &inflate_huffman::Seq::Nil, max) { inflate::Got::Done(q, o) => o == inflate::all(f.data.as_slice()) && (if inflate::whole(q) + 64 > 8 * s.len() { f.why == Error::Short } else { f.why == Error::Checksum && !sealed(s, inflate::whole(q) / 8, f.data.as_slice()) }), inflate::Got::Fail(w, u) => f.why == Error::Body(w) && u == inflate::all(f.data.as_slice()), })
+    }
+
+    #[summary("m is the member at a: its header, its compressed data up to the end of the last block's byte, whose output of at most max bytes is the data of m, and its checksum and length")]
+    spec fn is_member(s: &[u8], a: usize, max: usize, m: &Member) -> bool {
+        headed(s, a, Ok(m.body)) && m.next == m.tail + 8 && m.next <= s.len() && a < m.tail && sealed(s, m.tail, m.data.as_slice()) && (match inflate::blocks(s, 8 * m.body, &inflate_huffman::Seq::Nil, max) { inflate::Got::Done(q, o) => 8 * m.tail == inflate::whole(q) && o == inflate::all(m.data.as_slice()), inflate::Got::Fail(w, u) => false, })
+    }
+
+    #[summary("Reads the gzip member at position a of s, whose output has at most max bytes")]
+    #[effects(alloc)]
+    #[uses(inflate::gave, inflate::whole, inflate_bits::place, inflate_bits::reads, inflate_huffman::seq, is_failed, is_member, sealed, told)]
+    fn member(s: &[u8], a: usize, max: usize) -> (r: Result<Member, Failed>)
+        requires inflate_bits::small(s), a <= s.len(),
+        ensures told(s, a, max, &r), match r { Ok(m) => a < m.next && m.next <= s.len(), Err(f) => true, },
+    {
+        let mut out: Vec<u8> = Vec::new();
+        let body: usize = match header(s, a) {
+            Ok(e) => e,
+            Err(w) => { return Err(Failed { why: w, body: 0, data: out }); },
+        };
+        let mut b: inflate_bits::Bits = inflate_bits::start(s, body);
+        match inflate::read_blocks(&mut b, s, &mut out, max) {
+            None => {},
+            Some(x) => { return Err(Failed { why: Error::Body(x), body: body, data: out }); },
+        }
+        inflate::align(&mut b, s);
+        let t: usize = b.next - (b.count / 8) as usize;
+        if s.len() - t < 8 {
+            return Err(Failed { why: Error::Short, body: body, data: out });
+        }
+        if std::crc32::checksum(out.as_slice()) != four_at(s, t) || (out.len() % 4294967296) as u32 != four_at(s, t + 4) {
+            return Err(Failed { why: Error::Checksum, body: body, data: out });
+        }
+        Ok(Member { data: out, body: body, tail: t, next: t + 8 })
+    }
+
+    #[summary("The eight bytes at t are the CRC-32 of d and its length, of which the low 32 bits count")]
+    spec fn sealed(s: &[u8], t: usize, d: &[u8]) -> bool {
+        std::crc32::checksum_of(d, four(s, t)) && d.len() % 4294967296 == four(s, t + 4)
+    }
+
+    #[effects(pure)]
+    #[uses(after_extra, after_fields, after_text, flag)]
+    fn skip_fields(s: &[u8], a: usize, f: u8) -> (r: Result<usize, Error>)
+        requires a + 10 <= s.len(),
+        ensures r == after_fields(s, a, f), match r { Ok(e) => a + 10 <= e && e <= s.len(), Err(w) => true, },
+    {
+        let mut i: usize = a + 10;
+        if f >> 2 & 1 == 1 {
+            if s.len() - i < 2 {
+                return Err(Error::Short);
+            }
+            let n: usize = two_at(s, i) as usize;
+            if s.len() - i - 2 < n {
+                return Err(Error::Short);
+            }
+            i = i + 2 + n;
+        }
+        if f >> 3 & 1 == 1 {
+            i = skip_text(s, i)?;
+        }
+        if f >> 4 & 1 == 1 {
+            i = skip_text(s, i)?;
+        }
+        Ok(i)
+    }
+
+    #[effects(pure)]
+    fn skip_text(s: &[u8], a: usize) -> (r: Result<usize, Error>)
+        requires a <= s.len(),
+        ensures r == text_end(s, a, 0), match r { Ok(e) => a < e && e <= s.len(), Err(w) => true, },
+    {
+        let mut i: usize = a;
+        while i < s.len()
+            invariant a <= i, i - a <= 65535, text_end(s, a, 0) == text_end(s, i, i - a),
+            decreases s.len() - i,
+        {
+            if s[i] == 0 {
+                return Ok(i + 1);
+            }
+            if i - a >= 65535 {
+                return Err(Error::Long);
+            }
+            i = i + 1;
+        }
+        Err(Error::Short)
+    }
+
+    #[summary("The position after the text that begins at i, whose end is a byte 0, n bytes of it being read already")]
+    spec fn text_end(s: &[u8], i: usize, n: usize) -> Result<usize, Error>
+        decreases s.len() - i,
+    {
+        if i >= s.len() {
+            Err(Error::Short)
+        } else if s[i] == 0 {
+            Ok(i + 1)
+        } else if n >= 65535 {
+            Err(Error::Long)
+        } else {
+            text_end(s, i + 1, n + 1)
+        }
+    }
+
+    spec fn told(s: &[u8], a: usize, max: usize, r: &Result<Member, Failed>) -> bool {
+        match r {
+            Ok(m) => is_member(s, a, max, m),
+            Err(f) => is_failed(s, a, max, f),
+        }
+    }
+
+    #[summary("The number of two bytes at i, the low one first")]
+    spec fn two(s: &[u8], i: usize) -> u32 {
+        s[i] + 256 * s[i + 1]
+    }
+
+    #[effects(pure)]
+    fn two_at(s: &[u8], i: usize) -> (r: u32)
+        requires i + 2 <= s.len(),
+        ensures r == two(s, i),
+    {
+        s[i] as u32 + 256 * s[i + 1] as u32
+    }
+}

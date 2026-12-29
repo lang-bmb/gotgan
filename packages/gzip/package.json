@@ -1,0 +1,18 @@
+{
+  "name": "gzip",
+  "version": "0.1.0",
+  "summary": "Decoding of gzip data (RFC 1952) in memory, member by member, proved to give a member's output exactly when its header, its compressed data, its checksum and its length are right",
+  "licence": "MIT",
+  "units": ["gzip"],
+  "deps": { "std": ["crc32"], "packages": { "inflate": { "path": "../inflate" } } },
+  "origin": {
+    "crate": "flate2",
+    "version": "1.2.0",
+    "repository": "https://github.com/rust-lang/flate2-rs",
+    "commit": "276a1738d93312383925dcd51b61f09aa1e15c94",
+    "licence": "MIT OR Apache-2.0"
+  },
+  "tests": [
+    { "units": ["driver"], "cases": ["cases.txt", "reference.txt"], "format": "args|stdin|stdout" }
+  ]
+}

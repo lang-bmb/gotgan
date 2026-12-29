@@ -1,0 +1,166 @@
+#[summary("Test driver of the inflate package. The first argument is the operation: raw [LIMIT] decodes standard input as a deflate stream, zlib [LIMIT] as a zlib stream. They write the status (ok, data, short, limit or checksum), the number of bytes of output and the output, in hexadecimal when it has at most 64 bytes and else as a sum of 32 bits. fixed lit BITS and fixed dist BITS write the symbol and the length of the code at the start of BITS under the fixed codes, code LENGTHS whether the lengths, one digit each, make a complete code, extra the numbers of extra bits of the distance symbols, and flip the numbers 0 to 511 with their ten bits reversed. A bad command line exits with 2")]
+mod driver {
+    #[summary("Writes a status and an output")]
+    #[effects(alloc, io)]
+    fn bytes(name: &str, v: &[u8]) -> () {
+        print_str(name);
+        print_number(v.len() as u64);
+        print_str(" ");
+        if v.len() <= 64 {
+            let mut t: Vec<u8> = Vec::new();
+            for i in 0..v.len() {
+                t.push(digit(v[i] / 16));
+                t.push(digit(v[i] % 16));
+            }
+            print_bytes(t.as_slice());
+        } else {
+            let mut h: u64 = 0;
+            for i in 0..v.len()
+                invariant h < 4294967291,
+            {
+                h = (h * 257 + v[i] as u64 + 1) % 4294967291;
+            }
+            print_number(h);
+        }
+    }
+
+    #[summary("The hexadecimal digit of a number below 16")]
+    #[effects(pure)]
+    fn digit(n: u8) -> u8
+        requires n < 16,
+    {
+        if n < 10 {
+            b'0' + n
+        } else {
+            b'a' + (n - 10)
+        }
+    }
+
+    #[summary("Writes the symbol and the length of the code at the head of bits")]
+    #[effects(alloc, io)]
+    fn look(lens: Vec<u8>, bits: u64) -> ()
+        requires lens.len() <= 320, inflate_huffman::short(lens.as_slice()), bits < 32768,
+    {
+        match inflate_huffman::build(lens, false) {
+            None => print_str("no"),
+            Some(t) => { let e: u32 = inflate_huffman::find(&t, bits); print_number((e % 512) as u64); print_str(" "); print_number((e / 512) as u64); },
+        }
+    }
+
+    #[effects(alloc, io, nondet)]
+    fn main() -> () {
+        let args: Vec<String> = std::env::args();
+        if args.len() < 2 {
+            usage();
+        }
+        let op: String = args[1].clone();
+        if op == "raw" || op == "zlib" {
+            let mut limit: usize = 18446744073709551615;
+            if args.len() > 2 {
+                limit = number(args[2].as_str());
+            }
+            let mut input: Vec<u8> = Vec::new();
+            match std::io::read_to_end(&mut input) {
+                Ok(n) => {},
+                Err(e) => usage(),
+            }
+            if input.len() > 1000000000000 {
+                usage();
+            }
+            if op == "raw" {
+                if args.len() > 2 {
+                    show(inflate::decompress_to_vec_with_limit(input.as_slice(), limit));
+                } else {
+                    show(inflate::decompress_to_vec(input.as_slice()));
+                }
+            } else {
+                if args.len() > 2 {
+                    show(inflate::decompress_to_vec_zlib_with_limit(input.as_slice(), limit));
+                } else {
+                    show(inflate::decompress_to_vec_zlib(input.as_slice()));
+                }
+            }
+        } else if op == "fixed" {
+            if args.len() < 4 {
+                usage();
+            }
+            let bits: u64 = number(args[3].as_str()) as u64;
+            if bits > 32767 {
+                usage();
+            }
+            if args[2] == "lit" {
+                look(inflate::fixed_literals(), bits);
+            } else {
+                look(inflate::fixed_distances(), bits);
+            }
+        } else if op == "code" {
+            if args.len() < 3 {
+                usage();
+            }
+            let mut lens: Vec<u8> = Vec::new();
+            for i in 0..args[2].len()
+                invariant inflate_huffman::short(lens.as_slice()),
+            {
+                let b: u8 = args[2].as_bytes()[i];
+                if b < b'0' || b > b'9' {
+                    usage();
+                }
+                lens.push(b - b'0');
+            }
+            if lens.len() > 320 {
+                usage();
+            }
+            match inflate_huffman::build(lens, true) {
+                None => print_str("no"),
+                Some(t) => print_str("yes"),
+            }
+        } else if op == "extra" {
+            for i in 0..inflate::DIST_EXTRA.len() {
+                print_number(inflate::DIST_EXTRA[i] as u64);
+                print_str(" ");
+            }
+        } else if op == "flip" {
+            let numbers: u64 = 512;
+            for x in 0..numbers {
+                print_number(inflate_huffman::flip10(x));
+                print_str(" ");
+            }
+        } else {
+            usage();
+        }
+    }
+
+    #[summary("The number written in s")]
+    #[effects(io)]
+    fn number(s: &str) -> usize {
+        match std::num::parse_u64(s) {
+            None => { usage(); 0 },
+            Some(n) => n as usize,
+        }
+    }
+
+    #[summary("Writes a number")]
+    #[effects(alloc, io)]
+    fn print_number(n: u64) -> () {
+        let mut s: String = String::new();
+        std::num::push_u64(&mut s, n);
+        print_str(s.as_str());
+    }
+
+    #[summary("Writes the result of decoding")]
+    #[effects(alloc, io)]
+    fn show(r: Result<Vec<u8>, inflate::DecompressError>) -> () {
+        match r {
+            Ok(v) => bytes("ok ", v.as_slice()),
+            Err(e) => { match e.status { inflate::Reason::Data => bytes("data ", e.output.as_slice()), inflate::Reason::Short => bytes("short ", e.output.as_slice()), inflate::Reason::Limit => bytes("limit ", e.output.as_slice()), inflate::Reason::Checksum => bytes("checksum ", e.output.as_slice()), } },
+        }
+    }
+
+    #[effects(io)]
+    fn usage() -> ()
+        ensures false,
+    {
+        eprint_str("usage: driver raw|zlib [LIMIT] < input, driver fixed lit|dist BITS, driver code LENGTHS, driver extra|flip\n");
+        std::process::exit(2);
+    }
+}

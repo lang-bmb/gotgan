@@ -61,6 +61,7 @@ The `hex` package of `bmb-packages` runs its tests with `tests/run.sh`. The same
 ```
 gotgan [--package DIR] check | fmt | [--no-cache] verify | [--no-cache] test | [--no-cache] build | new NAME
 gotgan compat OLD NEW
+gotgan unpack ARCHIVE DIR
 ```
 
 The package is the directory `DIR` (default: the current directory). Every command first reads the closure of the package's dependencies (see Dependencies) and passes the compiler the files of the package and of every package in the closure. The compiler is the value of `BMB`, or `bmb` on `PATH`. Results are JSON objects, one per line, on standard output: the compiler's diagnostic rows as the compiler writes them, then one row for the command (`{"command":..,"package":..,..,"ok":..}`). Human-readable messages go to standard error. When a diagnostic names an unknown `A::..` and `A` is a unit of no package of the closure, gotgan adds that a call to another package needs it in `deps.packages`. Exit codes: 0 the package passes, 1 it fails, 2 a usage error, a declaration (the package's or a dependency's) that cannot be read or is not valid, a closure that is not usable (below), or a case file that cannot be read or is not in its format.
@@ -77,6 +78,7 @@ The package is the directory `DIR` (default: the current directory). Every comma
 - `gotgan new NAME`: writes a new package `NAME` into the directory `NAME`, or `DIR` with `--package DIR`: `package.json` (with `licence` and `origin` to fill in), `src/NAME.bmb` with one proved function, a test suite (`tests/driver.bmb`, which reads only its argument, and `tests/cases.txt`, whose header names its format) that passes, and an `ORIGIN.md` to fill in; all of it in normal form. It writes no file that exists, and refuses a name that cannot name a unit or is `driver` (the skeleton's test unit); for a name with `-` it suggests the spelling with `_`.
 
 - `gotgan compat OLD NEW`: whether the edition of a library in the directory `NEW` may replace the one in `OLD` for every package that depends on it (see Editions).
+- `gotgan unpack ARCHIVE DIR`: writes the files of a gzip-compressed tar archive (a `.crate` or `.tar.gz` file) into the new directory `DIR`. The whole archive is read and judged before anything is written. It is refused (exit code 2) when its checksums or its form are wrong, when something follows it, when it holds more than 512 MiB, when it holds anything but files and directories (so no links), or when a name in it is absolute, has a component `..` or is not UTF-8. That every name written stays below `DIR` is proved. No file is written over, and `DIR` must not exist. Permissions and times are not kept. When writing itself fails, what was written stays there.
 
 ### Editions
 
