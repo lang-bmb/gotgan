@@ -117,7 +117,7 @@ fi
 
 # 2. The hex package.
 expect 0 '"command":"check","package":"hex".*"ok":true' --package "$fixtures/hex" check
-expect 0 '"command":"verify","package":"hex".*"result_fixed":3,"result_open":7,"no_ensures":3,"declared":true,"std":\["num"\],"packages":\[\],"ok":true' --package "$fixtures/hex" verify
+expect 0 '"command":"verify","package":"hex".*"result_fixed":5,"result_open":5,"no_ensures":\["hex::debug","hex::message","hex::push_debug_char"\],"declared":true,"std":\["num"\],"packages":\[\],"ok":true' --package "$fixtures/hex" verify
 expect 0 '"command":"test","package":"hex".*"passed":800,"failed":0,"ok":true' --package "$fixtures/hex" test
 cat "$work/out"
 
