@@ -1,0 +1,18 @@
+{
+  "name": "glob",
+  "version": "0.2.0",
+  "summary": "Names matched against shell patterns with *, **, ? and [a-z], proved to answer what the pattern says",
+  "licence": "MIT",
+  "units": ["glob"],
+  "deps": { "std": ["bytes", "str", "utf8"], "packages": {} },
+  "origin": {
+    "crate": "glob",
+    "version": "0.3.3",
+    "repository": "https://github.com/rust-lang/glob",
+    "commit": "952da299a3a98893805133ec852ab29877e64e98",
+    "licence": "MIT OR Apache-2.0"
+  },
+  "tests": [
+    { "units": ["driver"], "cases": ["reference.txt"], "format": "args|stdin|stdout" }
+  ]
+}

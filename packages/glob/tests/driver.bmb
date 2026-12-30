@@ -1,0 +1,81 @@
+#[summary("Reads lines: p and a pattern, or n and a name for the last pattern. Prints for a pattern what is wrong with it, or ok, and its escaped text; for a name, the options under which it matches, as the sum of 1 (case counts), 2 (a / is matched by a / only) and 4 (a first . by a . only), each as a bit of one number")]
+mod driver {
+    #[effects(alloc, io, nondet)]
+    fn main() -> () {
+        let mut x: Vec<u8> = Vec::new();
+        match std::io::read_to_end(&mut x) {
+            Ok(n) => {},
+            Err(e) => { std::process::exit(2); },
+        }
+        let mut out: String = String::new();
+        let mut last: Result<glob::Pattern, glob::Error> = glob::new("");
+        let mut line: Vec<u8> = Vec::new();
+        for k in 0..x.len()
+            invariant ready(&last),
+        {
+            if x[k] != 10 {
+                line.push(x[k]);
+            } else {
+                let kind: u8 = if line.len() > 0 {
+                    line[0]
+                } else {
+                    0
+                };
+                let text: String = rest(line.as_slice());
+                if kind == 112 {
+                    last = glob::new(text.as_str());
+                    say(&mut out, &last);
+                    out.push_str(" ");
+                    out.push_str(glob::escape(text.as_str()).as_str());
+                }
+                if kind == 110 {
+                    tell(&mut out, &last, text.as_str());
+                }
+                out.push_str("\n");
+                line.truncate(0);
+            }
+        }
+        print_str(out.as_str());
+    }
+
+    #[summary("A pattern that was read is good to match with")]
+    spec fn ready(p: &Result<glob::Pattern, glob::Error>) -> bool {
+        match p {
+            Ok(g) => glob::good(g),
+            Err(e) => true,
+        }
+    }
+
+    #[summary("The line after its first byte, as a text")]
+    #[effects(alloc)]
+    fn rest(x: &[u8]) -> String {
+        let mut v: Vec<u8> = Vec::new();
+        for k in 1..x.len() {
+            v.push(x[k]);
+        }
+        match String::from_utf8(v) {
+            Ok(s) => s,
+            Err(e) => String::new(),
+        }
+    }
+
+    #[summary("Prints ok, or the place and the rule of an error")]
+    #[effects(alloc)]
+    fn say(out: &mut String, p: &Result<glob::Pattern, glob::Error>) -> () {
+        match p {
+            Ok(g) => { out.push_str("ok"); },
+            Err(e) => { std::num::push_u64(out, e.at as u64); match e.why { glob::Why::Recursive => { out.push_str("recursive"); }, glob::Why::Set => { out.push_str("set"); }, glob::Why::Wildcards => { out.push_str("wildcards"); }, } },
+        }
+    }
+
+    #[summary("Prints the options under which the name matches")]
+    #[effects(alloc)]
+    fn tell(out: &mut String, p: &Result<glob::Pattern, glob::Error>, name: &str) -> ()
+        requires ready(p),
+    {
+        match p {
+            Ok(g) => { let mut sum: u64 = 0; let mut bit: u64 = 1; for m in 0..8 { let o: glob::Options = glob::Options { case_sensitive: m % 2 == 1, require_literal_separator: m / 2 % 2 == 1, require_literal_leading_dot: m / 4 == 1 }; if glob::matches_with(g, name, &o) { sum = sum.saturating_add(bit); } bit = bit.saturating_mul(2); } std::num::push_u64(out, sum); },
+            Err(e) => { out.push_str("-"); },
+        }
+    }
+}

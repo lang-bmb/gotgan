@@ -2,7 +2,7 @@
 mod decl {
     #[summary("A valid package declaration (the invariant valid). The executables are bin_names, each with the position in units of its entry unit, the unit that holds its fn main, in bin_entries. The packages it depends on are dep_names, each with the path of its directory, relative to this package's directory, in dep_paths")]
     #[invariant(valid)]
-    struct Package { name: String, version: String, summary: String, units: Vec<String>, std: Vec<String>, dep_names: Vec<String>, dep_paths: Vec<String>, dep_wants: Vec<String>, bin_names: Vec<String>, bin_entries: Vec<usize>, tests: Vec<Suite> }
+    struct Package { name: String, version: String, summary: String, units: Vec<String>, std: Vec<String>, dep_names: Vec<String>, dep_paths: Vec<String>, dep_wants: Vec<String>, bin_names: Vec<String>, bin_entries: Vec<usize>, tests: Vec<Suite>, include: Vec<String> }
 
     #[summary("A test suite: the test units (tests/<unit>.bmb each) built together with the package's units into one driver, the case files it runs (tests/<file> each) and the format of those files")]
     #[invariant(suite_sound)]
@@ -396,10 +396,10 @@ mod decl {
     #[summary("The declaration made of its parts, which meet the invariant valid clause by clause")]
     #[effects(alloc)]
     #[uses(valid)]
-    fn make(name: String, version: String, summary: String, units: Vec<String>, std: Vec<String>, dep_names: Vec<String>, dep_paths: Vec<String>, dep_wants: Vec<String>, bin_names: Vec<String>, bin_entries: Vec<usize>, tests: Vec<Suite>) -> Package
+    fn make(name: String, version: String, summary: String, units: Vec<String>, std: Vec<String>, dep_names: Vec<String>, dep_paths: Vec<String>, dep_wants: Vec<String>, bin_names: Vec<String>, bin_entries: Vec<usize>, tests: Vec<Suite>, include: Vec<String>) -> Package
         requires ident(name.as_str()), version(version.as_str()), units_part(name.as_str(), units.as_slice(), bin_names.len()), std_part(std.as_slice()), packages_part(dep_names.as_slice(), dep_paths.as_slice(), dep_wants.as_slice()), absent(dep_names.as_slice(), name.as_str()), bins_part(bin_names.as_slice(), bin_entries.as_slice(), units.len()), suites_apart(tests.as_slice(), units.as_slice()),
     {
-        Package { name: name, version: version, summary: summary, units: units, std: std, dep_names: dep_names, dep_paths: dep_paths, dep_wants: dep_wants, bin_names: bin_names, bin_entries: bin_entries, tests: tests }
+        Package { name: name, version: version, summary: summary, units: units, std: std, dep_names: dep_names, dep_paths: dep_paths, dep_wants: dep_wants, bin_names: bin_names, bin_entries: bin_entries, tests: tests, include: include }
     }
 
     #[summary("The naming rule of a library: the unit s is the package name p, or starts with p followed by _")]
@@ -506,7 +506,7 @@ mod decl {
             invariant k <= top.len(),
         {
             if !top_key(top[k].as_str()) {
-                return Err(text::cat3("package.json: unknown member `", top[k].as_str(), "` (the members are name, version, summary, licence, units, deps, origin, bin and tests)"));
+                return Err(text::cat3("package.json: unknown member `", top[k].as_str(), "` (the members are name, version, summary, licence, units, deps, origin, bin, tests and include)"));
             }
         }
         let name: String = need_text(&d, t, 0, "name")?;
@@ -549,12 +549,29 @@ mod decl {
             None => {},
             Some(tn) => suites(&d, t, tn, units.as_slice(), &mut tests)?,
         }
-        Ok(make(name, version, summary, units, std, dep_names, dep_paths, dep_wants, bin_names, bin_entries, tests))
+        let mut include: Vec<String> = Vec::new();
+        match d.member(t, 0, "include") {
+            None => {},
+            Some(i) => { strings(&d, t, i, "package.json: `include`", &mut include)?; patterns(include.as_slice())?; },
+        }
+        Ok(make(name, version, summary, units, std, dep_names, dep_paths, dep_wants, bin_names, bin_entries, tests, include))
     }
 
     #[summary("Every path of v is non-empty")]
     spec fn paths_ok(v: &[String]) -> bool {
         forall|k: usize| k < v.len() ==> 0 < #[trigger] v[k].len()
+    }
+
+    #[summary("An error for the first of v that is not a pattern, with the character it goes wrong at")]
+    #[effects(alloc)]
+    fn patterns(v: &[String]) -> Result<(), String> {
+        for k in 0..v.len() {
+            match glob::new(v[k].as_str()) {
+                Ok(p) => {},
+                Err(e) => { let mut w: String = text::cat3("package.json: `include`: `", v[k].as_str(), "` is not a pattern: "); match e.why { glob::Why::Recursive => { w.push_str("a ** is not a whole component of the path"); }, glob::Why::Set => { w.push_str("a [ has no ]"); }, glob::Why::Wildcards => { w.push_str("more than two * in a row"); }, } w.push_str(" (character "); std::num::push_u64(&mut w, e.at as u64); w.push_str(", counted from 0)"); return Err(w); },
+            }
+        }
+        Ok(())
     }
 
     spec fn placed(r: Option<usize>, v: &[String], s: &str) -> bool {
@@ -829,7 +846,7 @@ mod decl {
     #[summary("Whether k is a member of the top level of package.json")]
     #[effects(pure)]
     fn top_key(k: &str) -> bool {
-        k == "name" || k == "version" || k == "summary" || k == "licence" || k == "units" || k == "deps" || k == "origin" || k == "bin" || k == "tests"
+        k == "name" || k == "version" || k == "summary" || k == "licence" || k == "units" || k == "deps" || k == "origin" || k == "bin" || k == "tests" || k == "include"
     }
 
     #[summary("A name that can name a unit: a name that is not reserved")]

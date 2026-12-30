@@ -29,6 +29,7 @@ The package manager of the BMB language. `gotgan` is to `bmb` what `cargo` is to
 | `origin` | no | an object describing where a ported package comes from (crate, version, repository, commit, licence). It is kept as written and not read |
 | `bin` | no | an object with at most one member: the name of the package's executable (a name as above) and its entry unit, the unit of `units` that holds its `fn main`. At most one, because the compiler reads the units of a package as one program, and a program has one `fn main` (E0702). A package with `bin` cannot be a dependency |
 | `tests` | no | an array of test suites, each an object with exactly the members `units`, `cases` and `format` (below) |
+| `include` | no | an array of distinct patterns: the files `gotgan pack` puts in the archive besides those it takes by itself. A pattern is held against the name of each file in the package's directory, such as `docs/guide.md`: `*` stands for any characters but `/`, `**` for any directories, `?` for one character and `[a-z]` for one of a set. A name with a component that begins with `.` is matched only by a pattern with that `.`. A pattern that matches no file is an error of `pack` |
 
 A test suite:
 
@@ -79,7 +80,7 @@ The package is the directory `DIR` (default: the current directory). Every comma
 - `gotgan new NAME`: writes a new package `NAME` into the directory `NAME`, or `DIR` with `--package DIR`: `package.json` (with `licence` and `origin` to fill in), `src/NAME.bmb` with one proved function, a test suite (`tests/driver.bmb`, which reads only its argument, and `tests/cases.txt`, whose header names its format) that passes, and an `ORIGIN.md` to fill in; all of it in normal form. It writes no file that exists, and refuses a name that cannot name a unit or is `driver` (the skeleton's test unit); for a name with `-` it suggests the spelling with `_`.
 
 - `gotgan compat OLD NEW`: whether the edition of a library in the directory `NEW` may replace the one in `OLD` for every package that depends on it (see Editions).
-- `gotgan pack ARCHIVE`: writes the package into the new file `ARCHIVE`, a gzip-compressed tar archive whose names begin with `NAME-VERSION/`. It holds `package.json`, the files at the top named `ORIGIN.md`, `README.md`, `CHANGELOG.md` or `LICENSE...`, the units, and the units and case files of the tests; not the packages it depends on. The data is stored, not compressed. The same files always give the same bytes, and the row states their `sha256`. That reading the archive gives these files back is proved. A name over 100 bytes is refused.
+- `gotgan pack ARCHIVE`: writes the package into the new file `ARCHIVE`, a gzip-compressed tar archive whose names begin with `NAME-VERSION/`. It holds `package.json`, the files at the top named `ORIGIN.md`, `README.md`, `CHANGELOG.md` or `LICENSE...`, the units, the units and case files of the tests, and the files the patterns of `include` match; not the packages it depends on. The data is stored, not compressed. The same files always give the same bytes, and the row states their `sha256`. That reading the archive gives these files back is proved. A name over 100 bytes is refused.
 - `gotgan unpack ARCHIVE DIR`: writes the files of a gzip-compressed tar archive (a `.crate` or `.tar.gz` file) into the new directory `DIR`. The whole archive is read and judged before anything is written. It is refused (exit code 2) when its checksums or its form are wrong, when something follows it, when it holds more than 512 MiB, when it holds anything but files and directories (so no links), or when a name in it is absolute, has a component `..` or is not UTF-8. That every name written stays below `DIR` is proved. No file is written over, and `DIR` must not exist. Permissions and times are not kept. When writing itself fails, what was written stays there.
 
 ### Editions
@@ -146,7 +147,7 @@ Each mismatch is a failure of `gotgan verify` (exit code 1), named on standard e
 
 ## Building and checking gotgan
 
-gotgan is a package (`package.json` here, units in `src/`, the executable `gotgan` with the entry unit `main`). It depends on two official packages, `semver` and `strsim`, of which `packages/` holds unchanged copies (nothing fetches packages yet). To build it the first time:
+gotgan is a package (`package.json` here, units in `src/`, the executable `gotgan` with the entry unit `main`). It depends on six official packages (`glob`, `gzip`, `inflate`, `semver`, `strsim` and `tar`), of which `packages/` holds unchanged copies (nothing fetches packages yet). To build it the first time:
 
 ```
 bmb build src/*.bmb packages/*/src/*.bmb -o gotgan

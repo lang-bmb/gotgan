@@ -22,15 +22,15 @@ The functions named `_of` take slices of any type with equality; the others take
 - `hamming_of` counts the places where the two differ (`differing`), and gives none exactly when the lengths differ.
 - `levenshtein_of` and `osa_of` give the value of the recurrence that defines the distance (`lev`, `osa`): the least of an insertion, a deletion and a replacement, and for `osa` also of exchanging two neighbours. The program keeps one row (three for `osa`) of the table the recurrence describes; the contract does not mention rows.
 - Three laws of `lev` are proved for whoever needs them: only equal sequences have distance 0 (`zero_is_same`), equal ones do (`same_is_zero`), and the distance is the same both ways (`both_ways`).
-- `chars_of` gives the characters of a text in order, each the one that begins where the one before ends, up to where none begins.
+- The characters of a text are those of `std::str::char_vec`.
 
 That the recurrence is the *least number of steps* is the textbook definition and is not proved from a notion of editing.
 
 **Without a law, on purpose:** nothing is proved of `osa` but its recurrence. It is not a metric: exchanged neighbours may not be edited again.
 
-**Proof cost** (the compiler of 2026-12-29, Z3 4.15.4): 19 definitions, 254 obligations, total rlimit 8,558,930 with the standard library it uses, the largest single query 555,558. The largest definition is `osa_of` with 6,694,039.
+**Proof cost** (the compiler of 2026-12-30, Z3 4.15.4): 17 definitions, 244 obligations, total rlimit 8,495,544 with the standard library it uses, the largest single query 555,558. The largest definition is `osa_of` with 6,694,039.
 
-**Wrong versions.** Of the 119 one-place changes `bmb mutate` makes, 108 give a wrong answer or end the program on the tests below, and the proof refuses every one. 7 are proved and give the same answers: a tie between equal numbers, a number given twice of which one is enough, or the room reserved at first.
+**Wrong versions.** Counted on 0.1.0, which held what is now `std::str::char_vec`: of the 119 one-place changes `bmb mutate` makes, 108 give a wrong answer or end the program on the tests below, and the proof refuses every one. 7 are proved and give the same answers: a tie between equal numbers, a number given twice of which one is enough, or the room reserved at first.
 
 ## What was changed, and why
 

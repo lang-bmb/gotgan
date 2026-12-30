@@ -45,7 +45,9 @@
 #  11. `gotgan pack` on the package hex and on gotgan itself: twice the same
 #      bytes, with the sha256 it states, which tar and `gotgan unpack` give
 #      back as the package's files; an archive that exists, a file that is
-#      missing and a name that is too long are refused (2).
+#      missing and a name that is too long are refused (2). `include` adds the
+#      files its patterns match and no hidden one; a pattern that cannot be
+#      read or matches nothing is refused (2).
 # It runs on copies of this repository's files, so that every cache starts
 # empty; gotgan itself is proved with --no-cache.
 # Every line gotgan writes on standard output must be a JSON object. The
@@ -423,6 +425,26 @@ expect 2 'src/hex.bmb: No such file' --package "$work/lack" pack "$work/lack.cra
 cp -r "$fixtures/hex" "$work/wide"
 : > "$work/wide/LICENSE-$long"
 expect 2 'longer than 100 bytes' --package "$work/wide" pack "$work/wide.crate"
+including() {
+    rm -rf "$work/more"
+    cp -r "$fixtures/hex" "$work/more"
+    mkdir -p "$work/more/docs/deep/.hidden" "$work/more/other"
+    touch "$work/more/docs/a.md" "$work/more/docs/b.txt" "$work/more/docs/.c.md" \
+        "$work/more/docs/deep/d.md" "$work/more/docs/deep/.hidden/e.md" "$work/more/other/f.md"
+    sed -i "0,/{/s||{ \"include\": $1,|" "$work/more/package.json"
+}
+including '["docs/**/*.md"]'
+expect 0 '"command":"pack"' --package "$work/more" pack "$work/more.crate"
+if [ "$(tar -tzf "$work/more.crate" | grep '\.md$' | grep -v ORIGIN | tr '\n' ' ')" != "hex-0.1.0/docs/a.md hex-0.1.0/docs/deep/d.md " ]; then
+    echo "FAIL gotgan pack include: not the files the pattern matches" >&2
+    failed=1
+fi
+including '["docs/*.md", "other/*.txt"]'
+expect 2 'no file matches `other/\*.txt`' --package "$work/more" pack "$work/none.crate"
+including '["docs/a**"]'
+expect 2 'a \*\* is not a whole component' --package "$work/more" pack "$work/none.crate"
+including '["[a-"]'
+expect 2 'a \[ has no \]' --package "$work/more" check
 expect 2 'usage' pack
 
 if [ $failed -eq 0 ]; then

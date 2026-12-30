@@ -1,0 +1,910 @@
+#[summary("Names matched against shell patterns with *, **, ? and [a-z], proved to answer what the pattern's tokens say of the name")]
+mod glob {
+    #[summary("Why a pattern cannot be read, and the place of the character that says so")]
+    struct Error { at: usize, why: Why }
+
+    #[summary("What a token stands for: any one character (Any), one of a set or one outside it (Class, with the place of the set in the pattern), any path components (Deep), one character (One), or any characters (Star)")]
+    enum Kind { Any, Class(bool, usize, usize), Deep, One(char), Star }
+
+    #[summary("How a name is matched: whether letters of ASCII differ by case, whether only a / in the pattern matches a / in the name, and whether only a . in the pattern matches a . that begins a component")]
+    struct Options { case_sensitive: bool, require_literal_separator: bool, require_literal_leading_dot: bool }
+
+    #[summary("A pattern that was read: its characters and its tokens")]
+    struct Pattern { text: Vec<char>, tokens: Vec<Token> }
+
+    #[summary("One token of a pattern: what it stands for, and the place of the first character after it")]
+    struct Token { kind: Kind, next: usize }
+
+    #[summary("The rule a pattern breaks: a ** that is not a whole component (Recursive), a [ without its ] (Set), or more than two * in a row (Wildcards)")]
+    enum Why { Recursive, Set, Wildcards }
+
+    #[summary("A token read at i ends after i and in the pattern, and so does its set")]
+    spec fn advances(p: &[char], i: usize, r: Result<Token, Error>) -> bool {
+        match r {
+            Ok(t) => i < t.next && t.next <= p.len() && bounded(p, t),
+            Err(e) => true,
+        }
+    }
+
+    #[summary("The two are the same characters")]
+    spec fn alike(a: &[char], b: &[char]) -> bool {
+        a.len() == b.len() && (forall|k: usize| k < a.len() ==> #[trigger] a[k] == b[k])
+    }
+
+    #[summary("The token matches c and nothing else")]
+    spec fn alone(p: &[char], t: Token, c: char) -> bool {
+        match t.kind {
+            Kind::Any => false,
+            Kind::Class(not, from, to) => !not && meta(c) && 0 <= from && to <= p.len() && to == from + 1 && p[from] == c,
+            Kind::Deep => false,
+            Kind::One(d) => d == c,
+            Kind::Star => false,
+        }
+    }
+
+    #[summary("From a to b each byte stands as far from a as before")]
+    spec fn apart(s: &[u8], a: usize, b: usize) -> bool {
+        forall|k: usize| a <= k && k <= b ==> #[trigger] shift(s, k) == shift(s, a) + (k - a)
+    }
+
+    #[summary("The answers of token k from those of the tokens after it, for a token of any number of characters")]
+    #[effects(pure)]
+    #[uses(begins)]
+    fn back(row: &mut Vec<bool>, p: &[char], t: &[Token], k: usize, s: &[char], e: usize, o: &Options) -> ()
+        requires k < t.len(), e <= s.len(), row.len() == e + 1, t[k].kind == Kind::Star || t[k].kind == Kind::Deep, holds(row.as_slice(), p, t, k + 1, s, 0, o), e < s.len() ==> !fits(p, t, k, s, e + 1, o),
+        ensures row.len() == e + 1, holds(row.as_slice(), p, t, k, s, 0, o),
+    {
+        let deep: bool = is_deep(&t[k]);
+        let mut last: bool = false;
+        let mut j: usize = e + 1;
+        while j > 0
+            invariant j <= e + 1, k < t.len(), e <= s.len(), row.len() == e + 1, deep == (t[k].kind == Kind::Deep), deep || t[k].kind == Kind::Star, holds(row.as_slice(), p, t, k, s, j, o), still(row.as_slice(), p, t, k + 1, s, j, o), j <= s.len() ==> last == fits(p, t, k, s, j, o), last ==> j <= s.len(),
+            decreases j,
+        {
+            j = j - 1;
+            if deep {
+                last = row[j] && (j == s.len() || j == 0 || s[j - 1] == '/') || last && !is_dotted(s, j, o);
+            } else {
+                last = row[j] || last && !is_held(s, j, o);
+            }
+            row[j] = last;
+        }
+    }
+
+    #[summary("Whether j begins a component of the name")]
+    spec fn begins(s: &[char], j: usize) -> bool {
+        j == 0 || s[j - 1] == '/'
+    }
+
+    #[summary("The set the token names, if it does, lies in the pattern")]
+    spec fn bounded(p: &[char], t: Token) -> bool {
+        match t.kind {
+            Kind::Any => true,
+            Kind::Class(not, from, to) => to <= p.len(),
+            Kind::Deep => true,
+            Kind::One(c) => true,
+            Kind::Star => true,
+        }
+    }
+
+    #[summary("What is wrong with the pattern from i on: the first token that cannot be read")]
+    spec fn broken(p: &[char], i: usize) -> Option<Error>
+        decreases p.len() - i,
+    {
+        if i >= p.len() {
+            None
+        } else {
+            match token_at(p, i) {
+                Ok(t) => if i < t.next { broken(p, t.next) } else { None },
+                Err(e) => Some(e),
+            }
+        }
+    }
+
+    #[summary("The place of the first ] at k or after, or the end")]
+    #[effects(pure)]
+    fn close(p: &[char], k: usize) -> (r: usize)
+        requires k <= p.len() + 1,
+        ensures r == closing(p, k), r < p.len() ==> k <= r,
+    {
+        for i in k..p.len()
+            invariant closing(p, k) == closing(p, i),
+        {
+            if p[i] == ']' {
+                return i;
+            }
+        }
+        p.len()
+    }
+
+    #[summary("The place of the first ] at k or after, or the end")]
+    spec fn closing(p: &[char], k: usize) -> usize
+        decreases p.len() - k,
+    {
+        if k >= p.len() {
+            p.len()
+        } else {
+            if p[k] == ']' {
+                k
+            } else {
+                closing(p, k + 1)
+            }
+        }
+    }
+
+    #[summary("Adds the bytes from a to b, none of them put in brackets")]
+    #[effects(alloc)]
+    #[uses(kept)]
+    fn copy(r: &mut String, s: &str, a: usize, b: usize) -> ()
+        requires a <= b, b <= s.len(), a == 0 || meta_byte(s.as_bytes()[a - 1]), b == s.len() || meta_byte(s.as_bytes()[b]), quoted(r.as_bytes(), s.as_bytes(), a), plain(s.as_bytes(), a, b),
+        ensures quoted(r.as_bytes(), s.as_bytes(), b),
+    {
+        proof {
+            runs(s.as_bytes(), a, b);
+        }
+        r.push_str(&s[a..b]);
+    }
+
+    #[summary("The tokens from k on match no part of the name that begins at f or after")]
+    spec fn dead(p: &[char], t: &[Token], k: usize, s: &[char], f: usize, o: &Options) -> bool {
+        forall|j: usize| f <= j && j <= s.len() ==> !#[trigger] fits(p, t, k, s, j, o)
+    }
+
+    #[summary("Whether the character at j is a . that only a . matches")]
+    spec fn dotted(s: &[char], j: usize, o: &Options) -> bool {
+        o.require_literal_leading_dot && s[j] == '.' && begins(s, j)
+    }
+
+    #[summary("Adds byte i in brackets")]
+    #[effects(alloc)]
+    #[uses(kept, shift)]
+    fn enclose(r: &mut String, s: &str, i: usize) -> ()
+        requires i < s.len(), meta_byte(s.as_bytes()[i]), quoted(r.as_bytes(), s.as_bytes(), i),
+        ensures quoted(r.as_bytes(), s.as_bytes(), i + 1),
+    {
+        let b: u8 = s.as_bytes()[i];
+        r.push('[');
+        r.push(if b == 42 { '*' } else if b == 63 { '?' } else if b == 91 { '[' } else { ']' });
+        r.push(']');
+    }
+
+    #[summary("The tokens from m on match the name from e on, and no other part of it that begins before the end")]
+    spec fn ended(p: &[char], t: &[Token], m: usize, s: &[char], e: usize, o: &Options) -> bool {
+        forall|j: usize| j <= s.len() ==> #[trigger] fits(p, t, m, s, j, o) == (j == e)
+    }
+
+    #[summary("From place k on the two are the same characters")]
+    spec fn ends_alike(s: &[char], cs: &[char], k: usize) -> bool {
+        s.len() == cs.len() && (forall|i: usize| k <= i && i < s.len() ==> #[trigger] s[i] == cs[i])
+    }
+
+    #[summary("The text with ?, *, [ and ] put in brackets, so that a pattern takes them as they are")]
+    #[effects(alloc)]
+    #[uses(shift)]
+    fn escape(s: &str) -> (r: String)
+        ensures quoted(r.as_bytes(), s.as_bytes(), s.len()),
+    {
+        let mut out: String = String::new();
+        let mut a: usize = 0;
+        for i in 0..s.len()
+            invariant a <= i, a == 0 || meta_byte(s.as_bytes()[a - 1]), quoted(out.as_bytes(), s.as_bytes(), a), plain(s.as_bytes(), a, i),
+        {
+            let b: u8 = s.as_bytes()[i];
+            if b == 42 || b == 63 || b == 91 || b == 93 {
+                copy(&mut out, s, a, i);
+                enclose(&mut out, s, i);
+                a = i + 1;
+            }
+        }
+        copy(&mut out, s, a, s.len());
+        out
+    }
+
+    #[summary("The characters, those that mean something in a pattern put in brackets")]
+    #[effects(alloc)]
+    #[uses(guarded, moved)]
+    fn escape_of(cs: &[char]) -> (r: Vec<char>)
+        ensures escaped(r.as_slice(), cs, cs.len()),
+    {
+        let mut p: Vec<char> = Vec::new();
+        for i in 0..cs.len()
+            invariant escaped(p.as_slice(), cs, i),
+        {
+            if is_meta(cs[i]) {
+                p.push('[');
+                p.push(cs[i]);
+                p.push(']');
+            } else {
+                p.push(cs[i]);
+            }
+        }
+        p
+    }
+
+    #[summary("p is the first n characters of cs, escaped")]
+    spec fn escaped(p: &[char], cs: &[char], n: usize) -> bool {
+        p.len() == moved(cs, n) && (forall|k: usize| k < n ==> #[trigger] guarded(p, cs, k))
+    }
+
+    #[summary("Whether the tokens from k on match the name from j on: a * any characters, a ** any components (what follows it begins a component, or is at the end)")]
+    spec fn fits(p: &[char], t: &[Token], k: usize, s: &[char], j: usize, o: &Options) -> bool
+        decreases t.len() - k + (s.len() - j),
+    {
+        if k >= t.len() || j > s.len() {
+            k >= t.len() && j == s.len()
+        } else {
+            match t[k].kind {
+                Kind::Any => j < s.len() && takes(p, &t[k], s, j, o) && fits(p, t, k + 1, s, j + 1, o),
+                Kind::Class(not, from, to) => j < s.len() && takes(p, &t[k], s, j, o) && fits(p, t, k + 1, s, j + 1, o),
+                Kind::Deep => (j == s.len() || begins(s, j)) && fits(p, t, k + 1, s, j, o) || j < s.len() && !dotted(s, j, o) && fits(p, t, k, s, j + 1, o),
+                Kind::One(c) => j < s.len() && takes(p, &t[k], s, j, o) && fits(p, t, k + 1, s, j + 1, o),
+                Kind::Star => fits(p, t, k + 1, s, j, o) || j < s.len() && !held(s, j, o) && fits(p, t, k, s, j + 1, o),
+            }
+        }
+    }
+
+    #[summary("What a pattern is: characters and all their tokens")]
+    spec fn good(p: &Pattern) -> bool {
+        whole(p.text.as_slice(), p.tokens.as_slice()) && placed(p.text.as_slice(), p.tokens.as_slice())
+    }
+
+    #[summary("The k-th character stands escaped in p at its place")]
+    spec fn guarded(p: &[char], cs: &[char], k: usize) -> bool {
+        if meta(cs[k]) {
+            0 <= moved(cs, k) && moved(cs, k) + 3 <= p.len() && p[moved(cs, k)] == '[' && p[moved(cs, k) + 1] == cs[k] && p[moved(cs, k) + 2] == ']'
+        } else {
+            0 <= moved(cs, k) && moved(cs, k) < p.len() && p[moved(cs, k)] == cs[k]
+        }
+    }
+
+    #[summary("Whether c is one of the set p[from..to]")]
+    #[effects(pure)]
+    fn has(p: &[char], from: usize, to: usize, c: char, exact: bool) -> (r: bool)
+        requires to <= p.len(),
+        ensures r == in_set(p, from, to, c, exact),
+    {
+        let mut i: usize = from;
+        while i < to
+            invariant to <= p.len(), in_set(p, from, to, c, exact) == in_set(p, i, to, c, exact),
+            decreases to - i,
+        {
+            if to - i >= 3 && p[i + 1] == '-' {
+                if is_within(p[i], p[i + 2], c, exact) {
+                    return true;
+                }
+                i = i + 3;
+            } else {
+                if is_same(p[i], c, exact) {
+                    return true;
+                }
+                i = i + 1;
+            }
+        }
+        false
+    }
+
+    #[summary("Whether the character at j is one no wildcard matches")]
+    spec fn held(s: &[char], j: usize, o: &Options) -> bool {
+        o.require_literal_separator && s[j] == '/' || dotted(s, j, o)
+    }
+
+    #[summary("The answers from place i of the name on are those of the tokens from k on")]
+    spec fn holds(row: &[bool], p: &[char], t: &[Token], k: usize, s: &[char], i: usize, o: &Options) -> bool {
+        forall|j: usize| i <= j && j < row.len() ==> #[trigger] row[j] == fits(p, t, k, s, j, o)
+    }
+
+    #[summary("Whether c is one of the set p[i..to]: characters, and ranges written a-z")]
+    spec fn in_set(p: &[char], i: usize, to: usize, c: char, exact: bool) -> bool
+        decreases to - i,
+    {
+        if i >= to {
+            false
+        } else {
+            if i + 3 <= to && p[i + 1] == '-' {
+                within(p[i], p[i + 2], c, exact) || in_set(p, i + 3, to, c, exact)
+            } else {
+                same(p[i], c, exact) || in_set(p, i + 1, to, c, exact)
+            }
+        }
+    }
+
+    #[summary("Whether the token matches path components")]
+    #[effects(pure)]
+    fn is_deep(t: &Token) -> (r: bool)
+        ensures r == (t.kind == Kind::Deep),
+    {
+        match t.kind {
+            Kind::Any => false,
+            Kind::Class(not, from, to) => false,
+            Kind::Deep => true,
+            Kind::One(c) => false,
+            Kind::Star => false,
+        }
+    }
+
+    #[summary("Whether the character at j is a . that only a . matches")]
+    #[effects(pure)]
+    #[uses(begins)]
+    fn is_dotted(s: &[char], j: usize, o: &Options) -> (r: bool)
+        requires j < s.len(),
+        ensures r == dotted(s, j, o),
+    {
+        o.require_literal_leading_dot && s[j] == '.' && (j == 0 || s[j - 1] == '/')
+    }
+
+    #[summary("Whether the character at j is one no wildcard matches")]
+    #[effects(pure)]
+    fn is_held(s: &[char], j: usize, o: &Options) -> (r: bool)
+        requires j < s.len(),
+        ensures r == held(s, j, o),
+    {
+        o.require_literal_separator && s[j] == '/' || is_dotted(s, j, o)
+    }
+
+    #[summary("Whether escaping puts the character in brackets")]
+    #[effects(pure)]
+    fn is_meta(c: char) -> (r: bool)
+        ensures r == meta(c),
+    {
+        c == '?' || c == '*' || c == '[' || c == ']'
+    }
+
+    #[summary("Whether a and c are the same character, by case or not")]
+    #[effects(pure)]
+    fn is_same(a: char, c: char, exact: bool) -> (r: bool)
+        ensures r == same(a, c, exact),
+    {
+        if exact {
+            a == c
+        } else {
+            to_lower(a) == to_lower(c)
+        }
+    }
+
+    #[summary("Whether a token of one character matches the character at j")]
+    #[effects(pure)]
+    fn is_taken(p: &[char], t: &Token, s: &[char], j: usize, o: &Options) -> (r: bool)
+        requires j < s.len(), bounded(p, *t),
+        ensures r == takes(p, t, s, j, o),
+    {
+        match t.kind {
+            Kind::Any => !is_held(s, j, o),
+            Kind::Class(not, from, to) => !is_held(s, j, o) && has(p, from, to, s[j], o.case_sensitive) != not,
+            Kind::Deep => false,
+            Kind::One(c) => is_same(c, s[j], o.case_sensitive),
+            Kind::Star => false,
+        }
+    }
+
+    #[summary("Whether c is in the range a to b")]
+    #[effects(pure)]
+    #[uses(small)]
+    fn is_within(a: char, b: char, c: char, exact: bool) -> (r: bool)
+        ensures r == within(a, b, c, exact),
+    {
+        if u32::from(a) <= u32::from(c) && u32::from(c) <= u32::from(b) {
+            return true;
+        }
+        if exact {
+            return false;
+        }
+        let x: u32 = to_lower(a);
+        let y: u32 = to_lower(b);
+        let z: u32 = to_lower(c);
+        97 <= x && y <= 122 && x <= z && z <= y
+    }
+
+    #[summary("Byte k of s stands escaped in r at its place")]
+    spec fn kept(r: &[u8], s: &[u8], k: usize) -> bool {
+        if meta_byte(s[k]) {
+            0 <= shift(s, k) && shift(s, k) + 3 <= r.len() && r[shift(s, k)] == 91 && r[shift(s, k) + 1] == s[k] && r[shift(s, k) + 2] == 93
+        } else {
+            0 <= shift(s, k) && shift(s, k) < r.len() && r[shift(s, k)] == s[k]
+        }
+    }
+
+    #[summary("c with an ASCII capital made small")]
+    spec fn lower(c: char) -> u32 {
+        if 65 <= u32::from(c) && u32::from(c) <= 90 {
+            u32::from(c) + 32
+        } else {
+            u32::from(c)
+        }
+    }
+
+    #[summary("What new gives for a text: the pattern of its characters, or what is wrong with it first")]
+    spec fn made(s: &str, r: Result<Pattern, Error>) -> bool {
+        match r {
+            Ok(p) => alike(p.text.as_slice(), std::str::char_vec(s).as_slice()) && good(&p),
+            Err(e) => broken(std::str::char_vec(s).as_slice(), 0) == Some(e),
+        }
+    }
+
+    #[summary("Whether the token matches any number of characters")]
+    #[effects(pure)]
+    fn many(t: &Token) -> (r: bool)
+        ensures r == (t.kind == Kind::Star || t.kind == Kind::Deep),
+    {
+        match t.kind {
+            Kind::Any => false,
+            Kind::Class(not, from, to) => false,
+            Kind::Deep => true,
+            Kind::One(c) => false,
+            Kind::Star => true,
+        }
+    }
+
+    #[summary("Whether the pattern matches the whole name")]
+    #[effects(alloc)]
+    fn matches(p: &Pattern, name: &str) -> (r: bool)
+        requires good(p),
+        ensures r == fits(p.text.as_slice(), p.tokens.as_slice(), 0, std::str::char_vec(name).as_slice(), 0, &options()),
+    {
+        matches_with(p, name, &options())
+    }
+
+    #[summary("Whether the tokens match the name")]
+    #[effects(alloc)]
+    fn matches_of(p: &[char], t: &[Token], s: &[char], o: &Options) -> (r: bool)
+        requires placed(p, t),
+        ensures r == fits(p, t, 0, s, 0, o),
+    {
+        let mut k: usize = 0;
+        while k < t.len()
+            invariant k <= t.len(), k <= s.len(), placed(p, t), fits(p, t, 0, s, 0, o) == fits(p, t, k, s, k, o),
+            decreases t.len() - k,
+        {
+            if many(&t[k]) {
+                return table(p, t, k, s, o);
+            }
+            if k >= s.len() || !is_taken(p, &t[k], s, k, o) {
+                return false;
+            }
+            k = k + 1;
+        }
+        k == s.len()
+    }
+
+    #[summary("Whether the pattern matches the whole name, under the options")]
+    #[effects(alloc)]
+    fn matches_with(p: &Pattern, name: &str, o: &Options) -> (r: bool)
+        requires good(p),
+        ensures r == fits(p.text.as_slice(), p.tokens.as_slice(), 0, std::str::char_vec(name).as_slice(), 0, o),
+    {
+        matches_of(p.text.as_slice(), p.tokens.as_slice(), std::str::char_vec(name).as_slice(), o)
+    }
+
+    #[summary("Whether escaping puts the character in brackets")]
+    spec fn meta(c: char) -> bool {
+        c == '?' || c == '*' || c == '[' || c == ']'
+    }
+
+    #[summary("Whether escaping puts the character of this byte in brackets")]
+    spec fn meta_byte(b: u8) -> bool {
+        b == 42 || b == 63 || b == 91 || b == 93
+    }
+
+    #[summary("Where the k-th character of a name begins once the name is escaped")]
+    spec fn moved(cs: &[char], k: usize) -> usize
+        decreases k,
+    {
+        if k == 0 {
+            0
+        } else {
+            moved(cs, k - 1) + (if meta(cs[k - 1]) { 3 } else { 1 })
+        }
+    }
+
+    #[summary("Reads a pattern")]
+    #[effects(alloc)]
+    #[uses(alike, good)]
+    fn new(s: &str) -> (r: Result<Pattern, Error>)
+        ensures made(s, r),
+    {
+        let text: Vec<char> = std::str::char_vec(s);
+        match tokens_of(text.as_slice()) {
+            Ok(tokens) => Ok(Pattern { text: text, tokens: tokens }),
+            Err(e) => Err(e),
+        }
+    }
+
+    #[summary("The tokens of an escaped name are one for each of its characters, each at its place")]
+    #[uses(read)]
+    proof fn one_each(p: &[char], t: &[Token], cs: &[char], k: usize)
+        requires escaped(p, cs, cs.len()), whole(p, t), k <= cs.len(),
+        ensures 0 <= moved(cs, k), k <= t.len(), k == cs.len() ==> k == t.len(), start(t, k) == moved(cs, k), k < cs.len() ==> k < t.len() && alone(p, t[k], cs[k]) && t[k].next == moved(cs, k + 1),
+        decreases k,
+    {
+        if k > 0 {
+            one_each(p, t, cs, k - 1);
+        }
+        if k < cs.len() {
+            assert(guarded(p, cs, k));
+            stands_alone(p, cs, k);
+            assert(k < t.len());
+        }
+        if k < t.len() {
+            assert(token_at(p, moved(cs, k)) == Ok(t[k]));
+        }
+    }
+
+    #[summary("Being the same from k on is being the same at k and after it")]
+    proof fn one_more(s: &[char], cs: &[char], k: usize)
+        requires k < s.len(), k < cs.len(),
+        ensures ends_alike(s, cs, k) == (s[k] == cs[k] && ends_alike(s, cs, k + 1)),
+    {}
+
+    #[summary("What was read is a token that matches c and nothing else, and ends at next")]
+    spec fn only(p: &[char], r: Result<Token, Error>, c: char, next: usize) -> bool {
+        match r {
+            Ok(t) => alone(p, t, c) && t.next == next,
+            Err(e) => false,
+        }
+    }
+
+    #[summary("An escaped name matches itself and nothing else, where case counts")]
+    proof fn only_itself(p: &[char], t: &[Token], cs: &[char], s: &[char], k: usize, o: &Options)
+        requires escaped(p, cs, cs.len()), whole(p, t), o.case_sensitive, k <= cs.len(), k <= s.len(),
+        ensures fits(p, t, k, s, k, o) == ends_alike(s, cs, k),
+        decreases cs.len() - k,
+    {
+        one_each(p, t, cs, k);
+        if k < cs.len() && k < s.len() {
+            only_itself(p, t, cs, s, k + 1, o);
+            one_more(s, cs, k);
+            takes_one(p, &t[k], cs[k], s, k, o);
+        }
+    }
+
+    #[summary("The options of matches: case counts, and wildcards match any character")]
+    #[effects(pure)]
+    fn options() -> (r: Options)
+        ensures r == Options { case_sensitive: true, require_literal_separator: false, require_literal_leading_dot: false },
+    {
+        Options { case_sensitive: true, require_literal_separator: false, require_literal_leading_dot: false }
+    }
+
+    #[summary("What reading a pattern gives: all its tokens, or what is wrong with it first")]
+    spec fn parsed(p: &[char], r: Result<Vec<Token>, Error>) -> bool {
+        match r {
+            Ok(t) => whole(p, t.as_slice()) && placed(p, t.as_slice()),
+            Err(e) => broken(p, 0) == Some(e),
+        }
+    }
+
+    #[summary("Every set the tokens name lies in the pattern")]
+    spec fn placed(p: &[char], t: &[Token]) -> bool {
+        forall|k: usize| k < t.len() ==> bounded(p, #[trigger] t[k])
+    }
+
+    #[summary("No byte from a to b is one that escaping puts in brackets")]
+    spec fn plain(s: &[u8], a: usize, b: usize) -> bool {
+        forall|k: usize| a <= k && k < b ==> !meta_byte(#[trigger] s[k])
+    }
+
+    #[summary("r is the first n bytes of s, escaped")]
+    spec fn quoted(r: &[u8], s: &[u8], n: usize) -> bool {
+        r.len() == shift(s, n) && (forall|k: usize| k < n ==> #[trigger] kept(r, s, k))
+    }
+
+    #[summary("The first n tokens are those of the pattern, one after another from its beginning")]
+    spec fn read(p: &[char], t: &[Token], n: usize) -> bool {
+        forall|k: usize| k < n ==> start(t, k) < p.len() && token_at(p, start(t, k)) == Ok(#[trigger] t[k])
+    }
+
+    #[summary("The token of the pattern at i")]
+    #[effects(pure)]
+    #[uses(begins, bounded, set_from, star)]
+    fn read_token(p: &[char], i: usize) -> (r: Result<Token, Error>)
+        requires i < p.len(),
+        ensures r == token_at(p, i), advances(p, i, r),
+    {
+        let c: char = p[i];
+        if c == '*' {
+            if i + 1 >= p.len() || p[i + 1] != '*' {
+                return Ok(Token { kind: Kind::Star, next: i + 1 });
+            }
+            if i + 2 < p.len() && p[i + 2] == '*' {
+                return Err(Error { at: i + 2, why: Why::Wildcards });
+            }
+            if i > 0 && p[i - 1] != '/' {
+                return Err(Error { at: i - 1, why: Why::Recursive });
+            }
+            if i + 2 >= p.len() {
+                return Ok(Token { kind: Kind::Deep, next: i + 2 });
+            }
+            if p[i + 2] == '/' {
+                return Ok(Token { kind: Kind::Deep, next: i + 3 });
+            }
+            return Err(Error { at: i + 2, why: Why::Recursive });
+        }
+        if c == '[' {
+            let not: bool = i + 1 < p.len() && p[i + 1] == '!';
+            let from: usize = if not {
+                i + 2
+            } else {
+                i + 1
+            };
+            let to: usize = close(p, from + 1);
+            if to < p.len() {
+                return Ok(Token { kind: Kind::Class(not, from, to), next: to + 1 });
+            }
+            return Err(Error { at: i, why: Why::Set });
+        }
+        Ok(Token { kind: if c == '?' { Kind::Any } else { Kind::One(c) }, next: i + 1 })
+    }
+
+    #[summary("Bytes that are not put in brackets keep their distance")]
+    #[uses(shift)]
+    proof fn runs(s: &[u8], a: usize, b: usize)
+        requires a <= b, b <= s.len(), plain(s, a, b),
+        ensures apart(s, a, b),
+        decreases b - a,
+    {
+        if a < b {
+            runs(s, a, b - 1);
+        }
+    }
+
+    #[summary("Whether a and c are the same character, by case or not")]
+    spec fn same(a: char, c: char, exact: bool) -> bool {
+        if exact {
+            a == c
+        } else {
+            lower(a) == lower(c)
+        }
+    }
+
+    #[summary("Where a set begins whose [ is at i: after the ! if there is one")]
+    spec fn set_from(p: &[char], i: usize) -> usize {
+        if i + 1 < p.len() && p[i + 1] == '!' {
+            i + 2
+        } else {
+            i + 1
+        }
+    }
+
+    #[summary("Where byte k of a text stands once the text is escaped")]
+    spec fn shift(s: &[u8], k: usize) -> usize
+        decreases k,
+    {
+        if k == 0 {
+            0
+        } else {
+            shift(s, k - 1) + (if meta_byte(s[k - 1]) { 3 } else { 1 })
+        }
+    }
+
+    #[summary("The answers of token k from those of the tokens after it, for a token of one character")]
+    #[effects(pure)]
+    fn shifted(row: &mut Vec<bool>, p: &[char], t: &[Token], k: usize, s: &[char], e: usize, o: &Options) -> ()
+        requires k < t.len(), e <= s.len(), row.len() == e + 1, bounded(p, t[k]), t[k].kind != Kind::Star, t[k].kind != Kind::Deep, holds(row.as_slice(), p, t, k + 1, s, 0, o), e < s.len() ==> !fits(p, t, k + 1, s, e + 1, o),
+        ensures row.len() == e + 1, holds(row.as_slice(), p, t, k, s, 0, o),
+    {
+        for j in 0..e
+            invariant k < t.len(), e <= s.len(), row.len() == e + 1, bounded(p, t[k]), holds(row.as_slice(), p, t, k + 1, s, j, o), still(row.as_slice(), p, t, k, s, j, o),
+        {
+            row[j] = row[j + 1] && is_taken(p, &t[k], s, j, o);
+        }
+        row[e] = false;
+    }
+
+    #[summary("Whether c is a small letter of ASCII")]
+    spec fn small(c: u32) -> bool {
+        97 <= c && c <= 122
+    }
+
+    #[summary("What is read at the place of an escaped character")]
+    #[uses(alone, begins, star)]
+    proof fn stands_alone(p: &[char], cs: &[char], k: usize)
+        requires k < cs.len(), guarded(p, cs, k),
+        ensures moved(cs, k) < p.len(), only(p, token_at(p, moved(cs, k)), cs[k], moved(cs, k + 1)),
+    {
+        assert(moved(cs, k + 1) == moved(cs, k) + (if meta(cs[k]) { 3 } else { 1 }));
+        if meta(cs[k]) {
+            assert(p[moved(cs, k)] == '[');
+            assert(set_from(p, moved(cs, k)) == moved(cs, k) + 1);
+            assert(closing(p, moved(cs, k) + 2) == moved(cs, k) + 2);
+        } else {
+            assert(token_at(p, moved(cs, k)) == Ok(Token { kind: Kind::One(cs[k]), next: moved(cs, k) + 1 }));
+        }
+    }
+
+    #[summary("Whether there is a * at i")]
+    spec fn star(p: &[char], i: usize) -> bool {
+        i < p.len() && p[i] == '*'
+    }
+
+    #[summary("The place where token k begins")]
+    spec fn start(t: &[Token], k: usize) -> usize {
+        if k == 0 {
+            0
+        } else {
+            t[k - 1].next
+        }
+    }
+
+    #[summary("Where the tokens from m on match nothing from f on, neither do those from k on")]
+    proof fn stays_dead(p: &[char], t: &[Token], m: usize, k: usize, s: &[char], f: usize, j: usize, o: &Options)
+        requires dead(p, t, m, s, f, o), m <= t.len(), k <= m, f <= j, j <= s.len(),
+        ensures !fits(p, t, k, s, j, o),
+        decreases m - k + (s.len() - j),
+    {
+        if k < m {
+            stays_dead(p, t, m, k + 1, s, f, j, o);
+            if j < s.len() {
+                stays_dead(p, t, m, k + 1, s, f, j + 1, o);
+                stays_dead(p, t, m, k, s, f, j + 1, o);
+            }
+        }
+    }
+
+    #[summary("The answers up to place i of the name are those of the tokens from k on")]
+    spec fn still(row: &[bool], p: &[char], t: &[Token], k: usize, s: &[char], i: usize, o: &Options) -> bool {
+        forall|j: usize| j < i && j < row.len() ==> #[trigger] row[j] == fits(p, t, k, s, j, o)
+    }
+
+    #[summary("Whether the tokens from a on match the name from a on. The tokens after the last one that matches any number of characters are held against the end of the name, and the others against every place before it, from the last back")]
+    #[effects(alloc)]
+    fn table(p: &[char], t: &[Token], a: usize, s: &[char], o: &Options) -> (r: bool)
+        requires placed(p, t), a <= t.len(), a <= s.len(),
+        ensures r == fits(p, t, a, s, a, o),
+    {
+        let mut m: usize = t.len();
+        let mut e: usize = s.len();
+        while m > a && !many(&t[m - 1])
+            invariant a <= m, m <= t.len(), e <= s.len(), placed(p, t), ended(p, t, m, s, e, o),
+            decreases m,
+        {
+            if e == 0 || !is_taken(p, &t[m - 1], s, e - 1, o) {
+                proof {
+                    stays_dead(p, t, m - 1, a, s, 0, a, o);
+                }
+                return false;
+            }
+            m = m - 1;
+            e = e - 1;
+        }
+        if e < a {
+            proof {
+                stays_dead(p, t, m, a, s, a, a, o);
+            }
+            return false;
+        }
+        let mut row: Vec<bool> = Vec::new();
+        row.resize(e, false);
+        row.push(true);
+        proof {
+            assert(dead(p, t, m, s, e + 1, o));
+        }
+        let mut k: usize = m;
+        while k > a
+            invariant a <= k, k <= m, m <= t.len(), a <= e, e <= s.len(), row.len() == e + 1, placed(p, t), dead(p, t, m, s, e + 1, o), holds(row.as_slice(), p, t, k, s, 0, o),
+            decreases k,
+        {
+            k = k - 1;
+            proof {
+                if e < s.len() {
+                    stays_dead(p, t, m, k, s, e + 1, e + 1, o);
+                    stays_dead(p, t, m, k + 1, s, e + 1, e + 1, o);
+                }
+            }
+            if many(&t[k]) {
+                back(&mut row, p, t, k, s, e, o);
+            } else {
+                shifted(&mut row, p, t, k, s, e, o);
+            }
+        }
+        row[a]
+    }
+
+    #[summary("Whether a token of one character matches the character at j")]
+    spec fn takes(p: &[char], t: &Token, s: &[char], j: usize, o: &Options) -> bool {
+        match t.kind {
+            Kind::Any => !held(s, j, o),
+            Kind::Class(not, from, to) => !held(s, j, o) && in_set(p, from, to, s[j], o.case_sensitive) != not,
+            Kind::Deep => false,
+            Kind::One(c) => same(c, s[j], o.case_sensitive),
+            Kind::Star => false,
+        }
+    }
+
+    #[summary("A token that matches c and nothing else takes a character when it is c")]
+    #[uses(dotted, held, meta, same)]
+    proof fn takes_one(p: &[char], x: &Token, c: char, s: &[char], j: usize, o: &Options)
+        requires alone(p, *x, c), o.case_sensitive, j < s.len(),
+        ensures takes(p, x, s, j, o) == (s[j] == c),
+    {
+        match x.kind {
+            Kind::Any => {},
+            Kind::Class(not, from, to) => { assert(!in_set(p, to, to, s[j], true)); assert(in_set(p, from, to, s[j], true) == (p[from] == s[j])); },
+            Kind::Deep => {},
+            Kind::One(d) => {},
+            Kind::Star => {},
+        }
+    }
+
+    #[summary("c with an ASCII capital made small")]
+    #[effects(pure)]
+    fn to_lower(c: char) -> (r: u32)
+        ensures r == lower(c),
+    {
+        let u: u32 = u32::from(c);
+        if 65 <= u && u <= 90 {
+            u + 32
+        } else {
+            u
+        }
+    }
+
+    #[summary("The token of the pattern at i, or what is wrong there")]
+    spec fn token_at(p: &[char], i: usize) -> Result<Token, Error> {
+        if p[i] == '?' {
+            Ok(Token { kind: Kind::Any, next: i + 1 })
+        } else {
+            if p[i] == '*' {
+                if !star(p, i + 1) {
+                    Ok(Token { kind: Kind::Star, next: i + 1 })
+                } else {
+                    if star(p, i + 2) {
+                        Err(Error { at: i + 2, why: Why::Wildcards })
+                    } else {
+                        if !begins(p, i) {
+                            Err(Error { at: i - 1, why: Why::Recursive })
+                        } else {
+                            if i + 2 >= p.len() {
+                                Ok(Token { kind: Kind::Deep, next: i + 2 })
+                            } else {
+                                if p[i + 2] == '/' {
+                                    Ok(Token { kind: Kind::Deep, next: i + 3 })
+                                } else {
+                                    Err(Error { at: i + 2, why: Why::Recursive })
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                if p[i] == '[' {
+                    if closing(p, set_from(p, i) + 1) < p.len() {
+                        Ok(Token { kind: Kind::Class(set_from(p, i) == i + 2, set_from(p, i), closing(p, set_from(p, i) + 1)), next: closing(p, set_from(p, i) + 1) + 1 })
+                    } else {
+                        Err(Error { at: i, why: Why::Set })
+                    }
+                } else {
+                    Ok(Token { kind: Kind::One(p[i]), next: i + 1 })
+                }
+            }
+        }
+    }
+
+    #[summary("The tokens of a pattern")]
+    #[effects(alloc)]
+    #[uses(bounded, whole)]
+    fn tokens_of(p: &[char]) -> (r: Result<Vec<Token>, Error>)
+        ensures parsed(p, r),
+    {
+        let mut t: Vec<Token> = Vec::new();
+        let mut i: usize = 0;
+        while i < p.len()
+            invariant i <= p.len(), i == start(t.as_slice(), t.len()), t.len() <= i, read(p, t.as_slice(), t.len()), placed(p, t.as_slice()), broken(p, 0) == broken(p, i),
+            decreases p.len() - i,
+        {
+            match read_token(p, i) {
+                Ok(x) => { i = x.next; t.push(x); },
+                Err(e) => { return Err(e); },
+            }
+        }
+        Ok(t)
+    }
+
+    #[summary("The tokens are all of the pattern")]
+    spec fn whole(p: &[char], t: &[Token]) -> bool {
+        read(p, t, t.len()) && start(t, t.len()) == p.len()
+    }
+
+    #[summary("Whether c is in the range a to b. Without case, a range between two letters is one of small letters too")]
+    spec fn within(a: char, b: char, c: char, exact: bool) -> bool {
+        u32::from(a) <= u32::from(c) && u32::from(c) <= u32::from(b) || !exact && small(lower(a)) && small(lower(b)) && lower(a) <= lower(c) && lower(c) <= lower(b)
+    }
+}

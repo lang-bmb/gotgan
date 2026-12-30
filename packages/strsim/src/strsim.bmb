@@ -39,25 +39,6 @@ mod strsim {
         }
     }
 
-    #[summary("The characters of `s`, up to where none begins: its end")]
-    #[effects(alloc)]
-    #[uses(is_at)]
-    fn chars_of(s: &str) -> (r: Vec<char>)
-        ensures spelled(r.as_slice(), s), std::utf8::seq_len(s.as_bytes(), place(s, r.len())) == 0,
-    {
-        let mut cs: Vec<char> = Vec::with_capacity(room(s.len()));
-        let mut i: usize = 0;
-        loop
-            invariant i == place(s, cs.len()), spelled(cs.as_slice(), s),
-            decreases s.len() - i,
-        {
-            match std::str::decode_utf8(s, i) {
-                None => { return cs; },
-                Some(d) => { cs.push(d.ch); i = d.next; },
-            }
-        }
-    }
-
     spec fn counted<T: Eq>(r: Option<usize>, a: &[T], b: &[T]) -> bool {
         match r {
             None => a.len() != b.len(),
@@ -100,9 +81,9 @@ mod strsim {
     #[summary("The Hamming distance of two texts, character by character, or none if one has more characters")]
     #[effects(alloc)]
     fn hamming(a: &str, b: &str) -> (r: Option<usize>)
-        ensures counted::<char>(r, chars_of(a).as_slice(), chars_of(b).as_slice()),
+        ensures counted::<char>(r, std::str::char_vec(a).as_slice(), std::str::char_vec(b).as_slice()),
     {
-        hamming_of::<char>(chars_of(a).as_slice(), chars_of(b).as_slice())
+        hamming_of::<char>(std::str::char_vec(a).as_slice(), std::str::char_vec(b).as_slice())
     }
 
     #[summary("The number of places where `a` and `b` differ, or none if their lengths do")]
@@ -127,11 +108,6 @@ mod strsim {
     #[summary("`row` holds the distances from the first `i` of `a` to each longer start of `b`, from place `from` up to `to`")]
     spec fn holds<T: Eq>(row: &[usize], a: &[T], b: &[T], i: usize, from: usize, to: usize) -> bool {
         forall|k: usize| from <= k && k < to ==> #[trigger] row[k] == lev::<T>(a, b, i, k + 1)
-    }
-
-    #[summary("`c` is the character that begins at byte `i` of `s`")]
-    spec fn is_at(c: char, s: &str, i: usize) -> bool {
-        std::str::decoded(Some(std::str::Decoded { ch: c, next: i + std::utf8::seq_len(s.as_bytes(), i) }), s, i)
     }
 
     #[summary("The least of three numbers")]
@@ -161,9 +137,9 @@ mod strsim {
     #[summary("The Levenshtein distance of two texts, character by character")]
     #[effects(alloc)]
     fn levenshtein(a: &str, b: &str) -> (r: usize)
-        ensures r == lev::<char>(chars_of(a).as_slice(), chars_of(b).as_slice(), chars_of(a).len(), chars_of(b).len()),
+        ensures r == lev::<char>(std::str::char_vec(a).as_slice(), std::str::char_vec(b).as_slice(), std::str::char_vec(a).len(), std::str::char_vec(b).len()),
     {
-        levenshtein_of::<char>(chars_of(a).as_slice(), chars_of(b).as_slice())
+        levenshtein_of::<char>(std::str::char_vec(a).as_slice(), std::str::char_vec(b).as_slice())
     }
 
     #[summary("The Levenshtein distance: the least number of insertions, deletions and replacements that turn `a` into `b`")]
@@ -234,9 +210,9 @@ mod strsim {
     #[summary("The optimal string alignment distance of two texts, character by character")]
     #[effects(alloc)]
     fn osa_distance(a: &str, b: &str) -> (r: usize)
-        ensures r == osa::<char>(chars_of(a).as_slice(), chars_of(b).as_slice(), chars_of(a).len(), chars_of(b).len()),
+        ensures r == osa::<char>(std::str::char_vec(a).as_slice(), std::str::char_vec(b).as_slice(), std::str::char_vec(a).len(), std::str::char_vec(b).len()),
     {
-        osa_of::<char>(chars_of(a).as_slice(), chars_of(b).as_slice())
+        osa_of::<char>(std::str::char_vec(a).as_slice(), std::str::char_vec(b).as_slice())
     }
 
     #[summary("The optimal string alignment distance: as Levenshtein's, with exchanging two neighbours as one more step; no part is edited twice")]
@@ -277,17 +253,6 @@ mod strsim {
         one[w]
     }
 
-    #[summary("Where the character `k` of `s` begins, in bytes")]
-    spec fn place(s: &str, k: usize) -> usize
-        decreases k,
-    {
-        if k == 0 {
-            0
-        } else {
-            place(s, k - 1) + std::utf8::seq_len(s.as_bytes(), place(s, k - 1))
-        }
-    }
-
     #[summary("How many elements to make room for at first when `n` are to come and perhaps one more; past this a vector grows as it fills")]
     #[effects(pure)]
     fn room(n: usize) -> (r: usize)
@@ -317,11 +282,6 @@ mod strsim {
             within::<T>(a, b, i - 1, i);
             same_is_zero::<T>(a, b, i - 1);
         }
-    }
-
-    #[summary("`cs` are the first characters of `s`, in order")]
-    spec fn spelled(cs: &[char], s: &str) -> bool {
-        forall|k: usize| k < cs.len() ==> is_at(#[trigger] cs[k], s, place(s, k))
     }
 
     #[summary("A distance is at most what deleting and inserting everything takes")]

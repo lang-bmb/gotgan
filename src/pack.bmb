@@ -29,7 +29,7 @@ mod pack {
         true
     }
 
-    #[summary("The files of the package p in dir, by their names in it: the declaration, the files at its top that are kept, its units, and the units and case files of its tests, each once")]
+    #[summary("The files of the package p in dir, by their names in it: the declaration, the files at its top that are kept, its units, the units and case files of its tests, and the files the patterns of `include` match, each once")]
     #[effects(alloc, io, nondet)]
     fn files(dir: &str, p: &decl::Package) -> Result<Vec<String>, String> {
         let mut v: Vec<String> = Vec::new();
@@ -54,6 +54,9 @@ mod pack {
                 add(&mut v, text::cat2("tests/", p.tests[s].cases[c].as_str()));
             }
         }
+        for g in 0..p.include.len() {
+            included(dir, p.include[g].as_str(), &mut v)?;
+        }
         Ok(v)
     }
 
@@ -76,10 +79,36 @@ mod pack {
         tar_write::reads_from(r.t.as_slice(), 0, v, 0) && gzip_write::wrapped(r.z.as_slice(), r.t.as_slice())
     }
 
+    #[summary("Adds the files of dir whose names in it match the pattern; an error when none does")]
+    #[effects(alloc, io, nondet)]
+    fn included(dir: &str, pattern: &str, v: &mut Vec<String>) -> Result<(), String> {
+        match glob::new(pattern) {
+            Ok(g) => { if walk(dir, "", &g, literal(pattern).as_str(), 32, v)? { Ok(()) } else { Err(text::cat3("no file matches `", pattern, "` of `include`")) } },
+            Err(e) => Err(text::cat3("`", pattern, "` of `include` is not a pattern")),
+        }
+    }
+
     #[summary("Whether the file name at the top of a package goes into its archive: ORIGIN.md, README.md, CHANGELOG.md, and those that begin with LICENSE or LICENCE")]
     #[effects(pure)]
     fn is_kept(name: &str) -> bool {
         name == "ORIGIN.md" || name == "README.md" || name == "CHANGELOG.md" || begins(name, "LICENSE") || begins(name, "LICENCE")
+    }
+
+    #[summary("The part of a pattern before its first wildcard: every name it matches begins with it")]
+    #[effects(alloc)]
+    fn literal(pattern: &str) -> String {
+        let mut v: Vec<u8> = Vec::new();
+        for k in 0..pattern.len() {
+            let b: u8 = pattern.as_bytes()[k];
+            if b == 42 || b == 63 || b == 91 {
+                break;
+            }
+            v.push(b);
+        }
+        match String::from_utf8(v) {
+            Ok(s) => s,
+            Err(e) => String::new(),
+        }
     }
 
     #[summary("gotgan pack ARCHIVE for the package p in dir; gives the exit code: 0, or 2 when a file cannot be read, a name does not fit or the archive exists or cannot be written, after saying why on standard error. Every name in the archive begins with NAME-VERSION/")]
@@ -146,5 +175,32 @@ mod pack {
     #[effects(alloc, io)]
     fn stop(why: &str) -> () {
         eprint_str(text::cat3("gotgan: pack: ", why, "\n").as_str());
+    }
+
+    #[summary("Adds the files under the directory at of dir (empty for dir itself) whose names in dir match g, and tells whether there is one. A directory that no name beginning with lead passes through is not read; one more than depth deep is an error")]
+    #[effects(alloc, io, nondet)]
+    fn walk(dir: &str, at: &str, g: &glob::Pattern, lead: &str, depth: usize, v: &mut Vec<String>) -> Result<bool, String>
+        requires glob::good(g),
+        decreases depth,
+    {
+        let here: String = text::cat3(dir, "/", at);
+        let names: Vec<String> = match std::fs::read_dir(here.as_str()) {
+            Ok(l) => l,
+            Err(e) => { return Err(text::cat3(here.as_str(), ": ", e.message.as_str())); },
+        };
+        let o: glob::Options = glob::Options { case_sensitive: true, require_literal_separator: true, require_literal_leading_dot: true };
+        let mut any: bool = false;
+        for k in 0..names.len()
+            invariant glob::good(g),
+        {
+            let name: String = text::cat2(at, names[k].as_str());
+            let within: String = text::cat2(name.as_str(), "/");
+            let full: String = text::cat3(dir, "/", name.as_str());
+            match std::fs::read_dir(full.as_str()) {
+                Ok(l) => { if begins(lead, within.as_str()) || begins(within.as_str(), lead) { if depth == 0 { return Err(text::cat2(full.as_str(), ": more than 32 directories deep")); } if walk(dir, within.as_str(), g, lead, depth - 1, v)? { any = true; } } },
+                Err(e) => { if glob::matches_with(g, name.as_str(), &o) { add(v, name.clone()); any = true; } },
+            }
+        }
+        Ok(any)
     }
 }

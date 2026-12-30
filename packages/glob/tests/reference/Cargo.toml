@@ -1,0 +1,8 @@
+[package]
+name = "reference"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+glob = "=0.3.3"

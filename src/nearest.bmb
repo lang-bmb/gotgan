@@ -2,7 +2,7 @@
 mod nearest {
     #[summary("How far name `k` is from `u`: the optimal string alignment distance, character by character")]
     spec fn far(names: &[String], k: usize, u: &str) -> usize {
-        strsim::osa::<char>(strsim::chars_of(names[k].as_str()).as_slice(), strsim::chars_of(u).as_slice(), strsim::chars_of(names[k].as_str()).len(), strsim::chars_of(u).len())
+        strsim::osa::<char>(std::str::char_vec(names[k].as_str()).as_slice(), std::str::char_vec(u).as_slice(), std::str::char_vec(names[k].as_str()).len(), std::str::char_vec(u).len())
     }
 
     spec fn found(best: Option<usize>, names: &[String], n: usize, u: &str, d: usize, most: usize) -> bool {
