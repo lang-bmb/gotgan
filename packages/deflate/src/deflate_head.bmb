@@ -1,0 +1,396 @@
+#[summary("The head of a block with its own codes (RFC 1951 3.2.7): it is written, and the decoder's specification reads the codes from it")]
+mod deflate_head {
+    #[summary("What the head says: the lengths of the two codes one after the other, those of the lit literals and lengths first, and the code that they are written in, of whose lengths the first ones are given")]
+    struct Head { lens: Vec<u8>, lit: usize, code: deflate_codes::Book, given: usize }
+
+    #[summary("A block with the codes a and b, whose lengths v stand in the code c, of which h lengths are given: its head stands from bit q on, behind the three bits of its kind")]
+    spec fn head_at(h: &Head, s: &[u8], q: i64) -> bool {
+        shaped(h) && numbers(h, s, q) && threes(h.code.lens.as_slice(), s, q + 14, h.given) && listed(h.code.lens.as_slice(), s, q + 14 + 3 * h.given, h.lens.as_slice(), h.lens.len())
+    }
+
+    #[uses(head_at, shaped, size)]
+    proof fn head_kept(h: &Head, s: &[u8], t: &[u8], w: u64, q: i64)
+        requires head_at(h, s, q), q >= 0, q + size(h) <= w, deflate_bits::same(s, t, w), w <= 8 * s.len(), s.len() <= 288230376151711744, t.len() <= 288230376151711744,
+        ensures head_at(h, t, q),
+    {
+        place_small(h.code.lens.as_slice(), h.lens.as_slice(), h.lens.len());
+        numbers_kept(h, s, t, w, q);
+        threes_kept(h.code.lens.as_slice(), s, t, w, q + 14, h.given);
+        listed_kept(h.code.lens.as_slice(), s, t, w, q + 14 + 3 * h.given, h.lens.as_slice(), h.lens.len());
+    }
+
+    #[summary("The decoder reads the head and goes on behind it with the codes a and b")]
+    #[uses(deflate_codes::all, head_at, inflate::coded, inflate::described, inflate::dynamic, inflate::total, inflate_bits::small, numbers, shaped, size, splits)]
+    proof fn head_read(h: &Head, s: &[u8], q: i64, a: &[u8], b: &[u8], out: &inflate_huffman::Seq, max: usize)
+        requires head_at(h, s, q), splits(h, a, b), q >= 0, q + size(h) <= inflate::total(s), inflate_bits::small(s), inflate_huffman::valid(&deflate_codes::all(a), false), inflate_huffman::valid(&deflate_codes::all(b), false),
+        ensures inflate::dynamic(s, q, out, max) == inflate::body(&deflate_codes::all(a), &deflate_codes::all(b), s, q + size(h), out, max),
+    {
+        place_small(h.code.lens.as_slice(), h.lens.as_slice(), h.lens.len());
+        meta_read(h.code.lens.as_slice(), s, q + 14, h.given, 19);
+        listed_read(h.code.lens.as_slice(), s, q + 14 + 3 * h.given, h.lens.as_slice(), 0);
+        assert(inflate_huffman::seq(h.lens.as_slice(), 0) == inflate_huffman::Seq::Nil);
+        inflate::front_is(h.lens.as_slice(), a.len(), b.len());
+        inflate::rest_is(h.lens.as_slice(), b, a.len(), b.len());
+        inflate::same_prefix(h.lens.as_slice(), a, a.len());
+    }
+
+    #[summary("The first n lengths v stand from bit p on in the code c")]
+    spec fn listed(c: &[u8], s: &[u8], p: i64, v: &[u8], n: usize) -> bool
+        decreases n,
+    {
+        n == 0 || n <= v.len() && listed(c, s, p, v, n - 1) && deflate_codes::code_at(c, s, p + place(c, v, n - 1), v[n - 1])
+    }
+
+    proof fn listed_at(c: &[u8], s: &[u8], p: i64, v: &[u8], n: usize, k: usize)
+        requires listed(c, s, p, v, n), k < n,
+        ensures n <= v.len(), deflate_codes::code_at(c, s, p + place(c, v, k), v[k]),
+        decreases n,
+    {
+        if k < n - 1 {
+            listed_at(c, s, p, v, n - 1, k);
+        }
+    }
+
+    #[uses(deflate_steps::has, inflate_huffman::at, named)]
+    proof fn listed_kept(c: &[u8], s: &[u8], t: &[u8], w: u64, p: i64, v: &[u8], n: usize)
+        requires deflate_codes::sound(c), named(c, v), listed(c, s, p, v, n), p >= 0, p + place(c, v, n) <= w, deflate_bits::same(s, t, w), w <= 8 * s.len(), s.len() <= 288230376151711744, t.len() <= 288230376151711744,
+        ensures listed(c, t, p, v, n),
+        decreases n,
+    {
+        if n > 0 {
+            place_small(c, v, n - 1);
+            deflate_codes::small(c, v[n - 1]);
+            listed_kept(c, s, t, w, p, v, n - 1);
+            deflate_steps::code_kept(c, s, t, w, p + place(c, v, n - 1), v[n - 1]);
+        }
+    }
+
+    #[summary("Lengths that stand are read from length k on as the rest of them")]
+    #[uses(deflate_steps::has, inflate::symbol, inflate::total, inflate_bits::small, inflate_huffman::at, named)]
+    proof fn listed_read(c: &[u8], s: &[u8], p: i64, v: &[u8], k: usize)
+        requires deflate_codes::sound(c), named(c, v), v.len() <= 320, listed(c, s, p, v, v.len()), k <= v.len(), p >= 0, p + place(c, v, v.len()) <= inflate::total(s), inflate_bits::small(s),
+        ensures inflate::lengths(&deflate_codes::all(c), s, p + place(c, v, k), &inflate_huffman::seq(v, k), v.len()) == inflate::Got::Done(p + place(c, v, v.len()), inflate_huffman::seq(v, v.len())), place(c, v, k) <= place(c, v, v.len()), place(c, v, k) >= 0,
+        decreases v.len() - k,
+    {
+        inflate_huffman::size_seq(v, k);
+        place_small(c, v, k);
+        if k < v.len() {
+            listed_at(c, s, p, v, v.len(), k);
+            deflate_codes::small(c, v[k]);
+            listed_read(c, s, p, v, k + 1);
+            deflate_codes::read(c, s, p + place(c, v, k), v[k]);
+            deflate_steps::entry_parts(inflate_huffman::at(c, v[k]), v[k]);
+        }
+    }
+
+    #[uses(inflate::meta_length, inflate_huffman::at, none_from)]
+    proof fn meta_one(c: &[u8], s: &[u8], q: i64, h: usize, x: usize)
+        requires threes(c, s, q, h), none_from(c, h), h <= 19, c.len() == 19, x < 19,
+        ensures inflate::meta_length(s, q, h, x) == c[x],
+    {
+        orders(x);
+        if inflate::PLACE[x] < h {
+            threes_at(c, s, q, h, inflate::PLACE[x]);
+        } else {
+            let k: usize = inflate::PLACE[x];
+            assert(inflate_huffman::at(c, inflate::ORDER[k]) == 0);
+        }
+    }
+
+    #[summary("The decoder reads the code c for the lengths")]
+    #[uses(inflate_huffman::at)]
+    proof fn meta_read(c: &[u8], s: &[u8], q: i64, h: usize, n: usize)
+        requires threes(c, s, q, h), none_from(c, h), h <= 19, c.len() == 19, n <= 19,
+        ensures inflate::meta(s, q, h, n) == inflate_huffman::seq(c, n),
+        decreases n,
+    {
+        if n > 0 {
+            meta_read(c, s, q, h, n - 1);
+            meta_one(c, s, q, h, n - 1);
+        }
+    }
+
+    #[summary("The lengths v have codes in c")]
+    spec fn named(c: &[u8], v: &[u8]) -> bool {
+        forall|i: usize| i < v.len() ==> #[trigger] v[i] <= 15 && deflate_steps::has(c, v[i])
+    }
+
+    #[summary("The symbols from place h on in the order that the format has have no code in c")]
+    spec fn none_from(c: &[u8], h: usize) -> bool {
+        forall|k: usize| h <= k && k < 19 ==> #[trigger] inflate_huffman::at(c, inflate::ORDER[k]) == 0
+    }
+
+    #[summary("The three numbers at the front of the head stand from bit q on")]
+    spec fn numbers(h: &Head, s: &[u8], q: i64) -> bool {
+        inflate_bits::low(s, q, 5) == h.lit - 257 && inflate_bits::low(s, q + 5, 5) == h.lens.len() - h.lit - 1 && inflate_bits::low(s, q + 10, 4) == h.given - 4
+    }
+
+    proof fn numbers_kept(h: &Head, s: &[u8], t: &[u8], w: u64, q: i64)
+        requires numbers(h, s, q), q >= 0, q + 14 <= w, deflate_bits::same(s, t, w), w <= 8 * s.len(), s.len() <= 288230376151711744, t.len() <= 288230376151711744,
+        ensures numbers(h, t, q),
+    {
+        deflate_bits::still(s, t, w, q, 5);
+        deflate_bits::still(s, t, w, q + 5, 5);
+        deflate_bits::still(s, t, w, q + 10, 4);
+    }
+
+    proof fn orders(x: usize)
+        requires x < 19,
+        ensures inflate::PLACE[x] < 19, inflate::ORDER[inflate::PLACE[x]] == x,
+    {}
+
+    #[summary("How many bits the first n lengths v take in the code c")]
+    spec fn place(c: &[u8], v: &[u8], n: usize) -> i64
+        decreases n,
+    {
+        if n == 0 {
+            0
+        } else {
+            place(c, v, n - 1) + inflate_huffman::at(c, inflate_huffman::at(v, n - 1))
+        }
+    }
+
+    #[uses(deflate_steps::has, inflate_huffman::at, named)]
+    proof fn place_small(c: &[u8], v: &[u8], n: usize)
+        requires deflate_codes::sound(c), named(c, v), n <= v.len(),
+        ensures place(c, v, n) >= n, place(c, v, n) <= 15 * n,
+        decreases n,
+    {
+        if n > 0 {
+            place_small(c, v, n - 1);
+            deflate_codes::small(c, v[n - 1]);
+        }
+    }
+
+    #[effects(alloc)]
+    #[uses(deflate_bits::begins, deflate_bits::same, deflate_bits::written, head_at, shaped, size)]
+    fn put_codes(out: &mut Vec<u8>, w: u64, h: &Head) -> (r: u64)
+        requires shaped(h), seven(h.code.lens.as_slice()), numbers(h, out.as_slice(), w), deflate_bits::written(out.as_slice(), w + 14), w <= 1152921504606880000,
+        ensures r == w + size(h), r <= w + 5000, deflate_bits::written(out.as_slice(), r), deflate_bits::same(old(out).as_slice(), out.as_slice(), w), head_at(h, out.as_slice(), w),
+    {
+        put_threes(out, w + 14, h);
+        proof {
+            numbers_kept(h, old(out).as_slice(), out.as_slice(), w + 14, w);
+            same_less(old(out).as_slice(), out.as_slice(), w + 14, w);
+        }
+        put_list(out, w, h)
+    }
+
+    #[summary("Writes the head behind the w bits of out, and gives how many bits there are then")]
+    #[effects(alloc)]
+    #[uses(deflate_bits::begins, deflate_bits::same, deflate_bits::written, head_at, shaped, size)]
+    fn put_head(out: &mut Vec<u8>, w: u64, h: &Head) -> (r: u64)
+        requires shaped(h), seven(h.code.lens.as_slice()), deflate_bits::written(out.as_slice(), w), w <= 1152921504606880000,
+        ensures r == w + size(h), r <= w + 5000, deflate_bits::written(out.as_slice(), r), deflate_bits::same(old(out).as_slice(), out.as_slice(), w), head_at(h, out.as_slice(), w),
+    {
+        put_numbers(out, w, h);
+        put_codes(out, w, h)
+    }
+
+    #[effects(alloc)]
+    #[uses(deflate_bits::written, deflate_codes::code_at, deflate_codes::ready, deflate_codes::spelled, deflate_steps::has, inflate_huffman::at, named)]
+    fn put_len(out: &mut Vec<u8>, w: u64, p: u64, c: &deflate_codes::Book, v: &[u8], i: usize) -> (r: u64)
+        requires deflate_codes::ready(c), named(c.lens.as_slice(), v), i < v.len(), v.len() <= 320, w <= 1152921504606900000, p == w + place(c.lens.as_slice(), v, i), p >= w, p <= w + 15 * i, deflate_bits::written(out.as_slice(), p), listed(c.lens.as_slice(), out.as_slice(), w, v, i),
+        ensures r == w + place(c.lens.as_slice(), v, i + 1), r <= p + 15, r >= p, deflate_bits::written(out.as_slice(), r), deflate_bits::same(old(out).as_slice(), out.as_slice(), p), deflate_bits::same(old(out).as_slice(), out.as_slice(), w), listed(c.lens.as_slice(), out.as_slice(), w, v, i + 1),
+    {
+        let y: usize = v[i] as usize;
+        proof {
+            deflate_codes::small(c.lens.as_slice(), y);
+        }
+        let x: u64 = c.bits[y] as u64;
+        let n: u32 = c.lens[y] as u32;
+        proof {
+            inflate_bits::shr_is(x, n);
+        }
+        deflate_bits::put(out, p, x, n);
+        proof {
+            listed_kept(c.lens.as_slice(), old(out).as_slice(), out.as_slice(), p, w, v, i);
+            same_less(old(out).as_slice(), out.as_slice(), p, w);
+        }
+        p + n as u64
+    }
+
+    #[summary("Writes the lengths in the code c")]
+    #[effects(alloc)]
+    #[uses(deflate_bits::begins, deflate_bits::same, deflate_bits::written, deflate_codes::ready)]
+    fn put_lens(out: &mut Vec<u8>, w: u64, c: &deflate_codes::Book, v: &[u8]) -> (r: u64)
+        requires deflate_codes::ready(c), named(c.lens.as_slice(), v), v.len() <= 320, deflate_bits::written(out.as_slice(), w), w <= 1152921504606900000,
+        ensures r == w + place(c.lens.as_slice(), v, v.len()), r >= w, r <= w + 4800, deflate_bits::written(out.as_slice(), r), deflate_bits::same(old(out).as_slice(), out.as_slice(), w), listed(c.lens.as_slice(), out.as_slice(), w, v, v.len()),
+    {
+        let mut p: u64 = w;
+        proof {
+            same_all(out.as_slice(), w);
+        }
+        for i in 0..v.len()
+            invariant deflate_codes::ready(c), named(c.lens.as_slice(), v), v.len() <= 320, w <= 1152921504606900000, p == w + place(c.lens.as_slice(), v, i), p >= w, p <= w + 15 * i, deflate_bits::written(old(out).as_slice(), w), deflate_bits::written(out.as_slice(), p), deflate_bits::same(old(out).as_slice(), out.as_slice(), w), listed(c.lens.as_slice(), out.as_slice(), w, v, i),
+        {
+            p = put_len(out, w, p, c, v, i);
+        }
+        p
+    }
+
+    #[effects(alloc)]
+    #[uses(deflate_bits::written, head_at, shaped, size)]
+    fn put_list(out: &mut Vec<u8>, w: u64, h: &Head) -> (r: u64)
+        requires shaped(h), numbers(h, out.as_slice(), w), threes(h.code.lens.as_slice(), out.as_slice(), w + 14, h.given), deflate_bits::written(out.as_slice(), w + 14 + 3 * h.given), w <= 1152921504606880000,
+        ensures r == w + size(h), r <= w + 5000, deflate_bits::written(out.as_slice(), r), deflate_bits::same(old(out).as_slice(), out.as_slice(), w), head_at(h, out.as_slice(), w),
+    {
+        let p: u64 = w + 14 + 3 * h.given as u64;
+        let e: u64 = put_lens(out, p, &h.code, h.lens.as_slice());
+        proof {
+            numbers_kept(h, old(out).as_slice(), out.as_slice(), p, w);
+            threes_kept(h.code.lens.as_slice(), old(out).as_slice(), out.as_slice(), p, w + 14, h.given);
+            same_less(old(out).as_slice(), out.as_slice(), p, w);
+        }
+        e
+    }
+
+    #[summary("Writes the three numbers at the front of the head")]
+    #[effects(alloc)]
+    #[uses(deflate_bits::written, numbers, shaped)]
+    fn put_numbers(out: &mut Vec<u8>, w: u64, h: &Head) -> ()
+        requires shaped(h), deflate_bits::written(out.as_slice(), w), w <= 1152921504606880000,
+        ensures deflate_bits::written(out.as_slice(), w + 14), deflate_bits::same(old(out).as_slice(), out.as_slice(), w), numbers(h, out.as_slice(), w),
+    {
+        let a: u64 = (h.lit - 257) as u64;
+        let b: u64 = (h.lens.len() - h.lit - 1) as u64;
+        let g: u64 = (h.given - 4) as u64;
+        proof {
+            assert(a < 32 ==> a >> 5 == 0) by (bit_vector);
+            assert(b < 32 ==> b >> 5 == 0) by (bit_vector);
+            assert(g < 16 ==> g >> 4 == 0) by (bit_vector);
+        }
+        let x: u64 = deflate_steps::above(b, 5, g);
+        proof {
+            deflate_steps::both(b, 5, g, 4);
+            deflate_steps::both(a, 5, x, 9);
+        }
+        let y: u64 = deflate_steps::above(a, 5, x);
+        proof {
+            inflate_bits::shr_is(y, 14);
+        }
+        deflate_bits::put(out, w, y, 14);
+        proof {
+            deflate_steps::apart(out.as_slice(), w, a, 5, x, 9);
+            deflate_steps::apart(out.as_slice(), w + 5, b, 5, g, 4);
+        }
+    }
+
+    #[effects(alloc)]
+    #[uses(deflate_bits::written, inflate_huffman::at, seven, shaped)]
+    fn put_three(out: &mut Vec<u8>, w: u64, h: &Head, k: usize) -> ()
+        requires shaped(h), seven(h.code.lens.as_slice()), k < h.given, deflate_bits::written(out.as_slice(), w + 3 * k), w <= 1152921504606900000, threes(h.code.lens.as_slice(), out.as_slice(), w, k),
+        ensures deflate_bits::written(out.as_slice(), w + 3 * (k + 1)), deflate_bits::same(old(out).as_slice(), out.as_slice(), w + 3 * k), deflate_bits::same(old(out).as_slice(), out.as_slice(), w), threes(h.code.lens.as_slice(), out.as_slice(), w, k + 1),
+    {
+        let p: u64 = w + 3 * k as u64;
+        let x: u64 = h.code.lens[inflate::ORDER[k] as usize] as u64;
+        proof {
+            assert(x <= 7 ==> x >> 3 == 0) by (bit_vector);
+        }
+        deflate_bits::put(out, p, x, 3);
+        proof {
+            threes_kept(h.code.lens.as_slice(), old(out).as_slice(), out.as_slice(), p, w, k);
+            same_less(old(out).as_slice(), out.as_slice(), p, w);
+        }
+    }
+
+    #[summary("Writes the lengths of the code for the lengths")]
+    #[effects(alloc)]
+    #[uses(deflate_bits::begins, deflate_bits::same, deflate_bits::written, inflate_huffman::at, shaped)]
+    fn put_threes(out: &mut Vec<u8>, w: u64, h: &Head) -> ()
+        requires shaped(h), seven(h.code.lens.as_slice()), deflate_bits::written(out.as_slice(), w), w <= 1152921504606900000,
+        ensures deflate_bits::written(out.as_slice(), w + 3 * h.given), deflate_bits::same(old(out).as_slice(), out.as_slice(), w), threes(h.code.lens.as_slice(), out.as_slice(), w, h.given),
+    {
+        proof {
+            same_all(out.as_slice(), w);
+        }
+        for k in 0..h.given
+            invariant shaped(h), seven(h.code.lens.as_slice()), w <= 1152921504606900000, deflate_bits::written(old(out).as_slice(), w), deflate_bits::written(out.as_slice(), w + 3 * k), deflate_bits::same(old(out).as_slice(), out.as_slice(), w), threes(h.code.lens.as_slice(), out.as_slice(), w, k),
+        {
+            put_three(out, w, h, k);
+        }
+    }
+
+    #[uses(deflate_bits::begins, deflate_bits::same)]
+    proof fn same_all(s: &[u8], w: u64)
+        requires w <= 8 * s.len(),
+        ensures deflate_bits::same(s, s, w),
+    {}
+
+    #[summary("What is the same up to bit w is so up to an earlier one")]
+    #[uses(deflate_bits::begins, deflate_bits::same)]
+    proof fn same_less(s: &[u8], t: &[u8], w: u64, v: u64)
+        requires deflate_bits::same(s, t, w), v <= w, w <= 8 * s.len(), w <= 8 * t.len(),
+        ensures deflate_bits::same(s, t, v),
+    {
+        if v % 8 != 0 && v / 8 == w / 8 {
+            tail_less(s[v / 8], t[v / 8], w % 8, v % 8);
+        }
+    }
+
+    spec fn seven(c: &[u8]) -> bool {
+        forall|i: usize| i < c.len() ==> #[trigger] c[i] <= 7
+    }
+
+    #[summary("The head can be written")]
+    spec fn shaped(h: &Head) -> bool {
+        h.lit >= 257 && h.lit <= 286 && h.lens.len() > h.lit && h.lens.len() <= h.lit + 30 && h.given >= 4 && h.given <= 19 && h.code.lens.len() == 19 && deflate_codes::ready(&h.code) && deflate_codes::sound(h.code.lens.as_slice()) && inflate_huffman::valid(&deflate_codes::all(h.code.lens.as_slice()), true) && none_from(h.code.lens.as_slice(), h.given) && named(h.code.lens.as_slice(), h.lens.as_slice())
+    }
+
+    #[summary("How many bits the head takes")]
+    spec fn size(h: &Head) -> i64 {
+        14 + 3 * h.given + place(h.code.lens.as_slice(), h.lens.as_slice(), h.lens.len())
+    }
+
+    #[uses(shaped, size)]
+    proof fn size_small(h: &Head)
+        requires shaped(h),
+        ensures size(h) >= 14, size(h) <= 5000,
+    {
+        place_small(h.code.lens.as_slice(), h.lens.as_slice(), h.lens.len());
+    }
+
+    #[summary("The lengths of the head are those of a and then those of b")]
+    spec fn splits(h: &Head, a: &[u8], b: &[u8]) -> bool {
+        h.lit == a.len() && h.lens.len() == a.len() + b.len() && inflate::agree(h.lens.as_slice(), a, a.len()) && inflate::part(h.lens.as_slice(), b, a.len())
+    }
+
+    proof fn tail_less(x: u64, y: u64, n: u64, m: u64)
+        requires inflate_bits::tail(x, n) == inflate_bits::tail(y, n), m <= n, n <= 8,
+        ensures inflate_bits::tail(x, m) == inflate_bits::tail(y, m),
+    {
+        inflate_bits::mask_is(x, n);
+        inflate_bits::mask_is(y, n);
+        inflate_bits::mask_is(x, m);
+        inflate_bits::mask_is(y, m);
+        assert(x & (1 << n) - 1 == y & (1 << n) - 1 && m <= n && n <= 8 ==> x & (1 << m) - 1 == y & (1 << m) - 1) by (bit_vector);
+    }
+
+    #[summary("The first k lengths of the code c, in the order that the format has, stand from bit q on, three bits each")]
+    spec fn threes(c: &[u8], s: &[u8], q: i64, k: usize) -> bool
+        decreases k,
+    {
+        k == 0 || k <= 19 && threes(c, s, q, k - 1) && inflate_bits::low(s, q + 3 * (k - 1), 3) == inflate_huffman::at(c, inflate::ORDER[k - 1])
+    }
+
+    proof fn threes_at(c: &[u8], s: &[u8], q: i64, n: usize, k: usize)
+        requires threes(c, s, q, n), k < n,
+        ensures n <= 19, inflate_bits::low(s, q + 3 * k, 3) == inflate_huffman::at(c, inflate::ORDER[k]),
+        decreases n,
+    {
+        if k < n - 1 {
+            threes_at(c, s, q, n - 1, k);
+        }
+    }
+
+    proof fn threes_kept(c: &[u8], s: &[u8], t: &[u8], w: u64, q: i64, k: usize)
+        requires threes(c, s, q, k), q >= 0, q + 3 * k <= w, deflate_bits::same(s, t, w), w <= 8 * s.len(), s.len() <= 288230376151711744, t.len() <= 288230376151711744,
+        ensures threes(c, t, q, k),
+        decreases k,
+    {
+        if k > 0 {
+            threes_kept(c, s, t, w, q, k - 1);
+            deflate_bits::still(s, t, w, q + 3 * (k - 1), 3);
+        }
+    }
+}

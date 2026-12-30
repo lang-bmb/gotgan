@@ -1,4 +1,4 @@
-#[summary("One step of deflate data with the fixed codes, a byte or a copy: its bits, and that the decoder's specification reads them as the step")]
+#[summary("One step of deflate data, a byte or a copy: its bits in two codes, and that the decoder's specification reads them as the step")]
 mod deflate_steps {
     #[summary("The distance symbol of the distances from 128 * i + 1 on, from i = 2 on")]
     const FAR: [u8; 256] = [0, 14, 16, 17, 18, 18, 19, 19, 20, 20, 20, 20, 21, 21, 21, 21, 22, 22, 22, 22, 22, 22, 22, 22, 23, 23, 23, 23, 23, 23, 23, 23, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 25, 25, 25, 25, 25, 25, 25, 25, 25, 25, 25, 25, 25, 25, 25, 25, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29];
@@ -42,15 +42,18 @@ mod deflate_steps {
 
     #[summary("The bits of a step")]
     #[effects(pure)]
-    #[uses(takes, turned, value)]
-    fn bits(t: u32) -> (r: Bits)
-        requires known(t),
-        ensures r.v == value(t), r.n == takes(t), r.n >= 7, r.n <= 48, r.v < 281474976710656, inflate_bits::half(r.v, r.n) == 0,
+    #[uses(coded, deflate_codes::ready, deflate_codes::spelled, has, inflate_huffman::at, takes, value)]
+    fn bits(a: &deflate_codes::Book, b: &deflate_codes::Book, t: u32) -> (r: Bits)
+        requires deflate_codes::ready(a), deflate_codes::ready(b), coded(a.lens.as_slice(), b.lens.as_slice(), t),
+        ensures r.v == value(a.lens.as_slice(), b.lens.as_slice(), t), r.n == takes(a.lens.as_slice(), b.lens.as_slice(), t), r.n >= 1, r.n <= 48, r.v < 281474976710656, inflate_bits::half(r.v, r.n) == 0,
     {
         if t < 65536 {
-            lit(t)
+            proof {
+                deflate_codes::small(a.lens.as_slice(), t);
+            }
+            Bits { v: a.bits[t as usize] as u64, n: a.lens[t as usize] as u32 }
         } else {
-            copy_bits(t)
+            copy_bits(a, b, t)
         }
     }
 
@@ -69,9 +72,18 @@ mod deflate_steps {
         assert(n <= 32 && n + m <= 48 && k == n + m && m <= 48 && y < 4294967296 && x >> n == 0 && y >> m == 0 && v == x + (y << n) ==> v >> k == 0 && v < 281474976710656 && (k <= 32 ==> v < 4294967296)) by (bit_vector);
     }
 
-    #[summary("The fixed code of the symbol y stands at bit p")]
-    spec fn code_at(s: &[u8], p: i64, y: i64) -> bool {
-        inflate_bits::low(s, p, deflate_codes::width(y)) == inflate_huffman::turn(deflate_codes::number(y), deflate_codes::width(y), 0)
+    #[uses(deflate_codes::code_at, has, inflate_huffman::at)]
+    proof fn code_kept(a: &[u8], s: &[u8], t: &[u8], w: u64, p: i64, x: usize)
+        requires deflate_codes::sound(a), has(a, x), deflate_codes::code_at(a, s, p, x), p >= 0, p + inflate_huffman::at(a, x) <= w, deflate_bits::same(s, t, w), w <= 8 * s.len(), s.len() <= 288230376151711744, t.len() <= 288230376151711744,
+        ensures deflate_codes::code_at(a, t, p, x),
+    {
+        deflate_codes::small(a, x);
+        deflate_bits::still(s, t, w, p, a[x]);
+    }
+
+    #[summary("The symbols of the step t have codes: a gives those of the bytes and lengths, b those of the distances")]
+    spec fn coded(a: &[u8], b: &[u8], t: i64) -> bool {
+        known(t) && (if t < 65536 { has(a, t) } else { has(a, 257 + len_sym(t)) && has(b, dist_sym(t)) })
     }
 
     #[summary("Bytes that repeat are what a copy gives")]
@@ -94,26 +106,22 @@ mod deflate_steps {
 
     #[summary("The bits of a copy")]
     #[effects(pure)]
-    #[uses(dist_sym, far, far_part, inflate::dist_base, inflate::dist_extra, inflate::len_base, inflate::len_extra, len_part, len_sym, rest, small_parts, takes, turned, value)]
-    fn copy_bits(t: u32) -> (r: Bits)
-        requires known(t), t >= 65536,
-        ensures r.v == value(t), r.n == takes(t), r.n >= 7, r.n <= 48, r.v < 281474976710656, inflate_bits::half(r.v, r.n) == 0,
+    #[uses(coded, dist_sym, far_part, inflate::dist_base, inflate::dist_extra, inflate::len_base, inflate::len_extra, inflate_huffman::at, len_part, len_sym, small_parts, takes, value)]
+    fn copy_bits(a: &deflate_codes::Book, b: &deflate_codes::Book, t: u32) -> (r: Bits)
+        requires deflate_codes::ready(a), deflate_codes::ready(b), coded(a.lens.as_slice(), b.lens.as_slice(), t), t >= 65536,
+        ensures r.v == value(a.lens.as_slice(), b.lens.as_slice(), t), r.n == takes(a.lens.as_slice(), b.lens.as_slice(), t), r.n >= 1, r.n <= 48, r.v < 281474976710656, inflate_bits::half(r.v, r.n) == 0,
     {
         proof {
             parts(t);
-            joined(t);
         }
         let s: usize = len_find(t / 65536);
         let e: usize = dist_find(t % 65536);
-        let a: Bits = lit(257 + s as u32);
-        let x: u32 = inflate::LENGTH_EXTRA[s] as u32;
-        let y: u32 = inflate::DIST_EXTRA[e] as u32;
-        let q: u64 = above(flip(e as u64, 5), 5, (t % 65536 - inflate::DIST_BASE[e] as u32) as u64);
-        let z: u64 = above((t / 65536 - inflate::LENGTH_BASE[s] as u32) as u64, x, q);
+        let x: Bits = unit_bits(a, 257 + s, inflate::LENGTH_EXTRA[s] as u32, t / 65536 - inflate::LENGTH_BASE[s] as u32);
+        let y: Bits = unit_bits(b, e, inflate::DIST_EXTRA[e] as u32, t % 65536 - inflate::DIST_BASE[e] as u32);
         proof {
-            both(a.v, a.n, z, x + (5 + y));
+            both(x.v, x.n, y.v, y.n);
         }
-        Bits { v: above(a.v, a.n, z), n: a.n + x + 5 + y }
+        Bits { v: above(x.v, x.n, y.v), n: x.n + y.n }
     }
 
     #[summary("The distance symbol of a copy from k back")]
@@ -175,25 +183,10 @@ mod deflate_steps {
         dist_from(29, t % 65536)
     }
 
-    #[summary("Bits turned behind a are dropped again")]
-    proof fn dropped(x: u64, m: u64, a: u64, j: u64)
-        requires inflate_bits::half(a, j) == 0, j + m <= 15, a < 32768,
-        ensures inflate_bits::half(inflate_huffman::turn(x, m, a), m) == a,
-        decreases m,
-    {
-        if m > 0 {
-            let c: u64 = 2 * a + x % 2;
-            turned_small(x, 1, a, j);
-            assert(inflate_huffman::turn(x, 1, a) == c);
-            dropped(x / 2, m - 1, c, j + 1);
-            turned_small(x / 2, m - 1, c, j + 1);
-            inflate_bits::step(inflate_huffman::turn(x / 2, m - 1, c), m - 1);
-        }
-    }
-
-    spec fn far(t: i64) -> u64 {
-        over(inflate_huffman::turn(dist_sym(t), 5, 0), 5, far_part(t))
-    }
+    proof fn entry_parts(l: i64, s: i64)
+        requires l >= 0, s >= 0, s < 512,
+        ensures (512 * l + s) / 512 == l, (512 * l + s) % 512 == s,
+    {}
 
     spec fn far_part(t: i64) -> i64 {
         t % 65536 - inflate::dist_base(dist_sym(t))
@@ -214,21 +207,6 @@ mod deflate_steps {
         }
     }
 
-    #[summary("The n lowest bits of x, the last one first")]
-    #[effects(pure)]
-    fn flip(x: u64, n: u32) -> (r: u64)
-        requires n <= 9, x < 32768,
-        ensures r == inflate_huffman::turn(x, n, 0), inflate_bits::half(r, n) == 0, r < 32768,
-    {
-        let y: u64 = inflate_huffman::flip15(x);
-        proof {
-            turned_small(x, n, 0, 0);
-            turned_head(x, n, 15 - n, 0, 0);
-            inflate_bits::shr_is(y, 15 - n);
-        }
-        y >> 15 - n
-    }
-
     #[summary("How many bytes the step t gives: 1 for a byte, or n for the copy 65536 * n + k of n bytes from k back")]
     spec fn gives(t: i64) -> i64 {
         if t < 65536 {
@@ -238,15 +216,9 @@ mod deflate_steps {
         }
     }
 
-    #[summary("So are the numbers they make")]
-    #[uses(far, rest, small_parts)]
-    proof fn joined(t: i64)
-        requires small_parts(t),
-        ensures inflate_bits::half(inflate_huffman::turn(dist_sym(t), 5, 0), 5) == 0, inflate_huffman::turn(dist_sym(t), 5, 0) >= 0, inflate_huffman::turn(dist_sym(t), 5, 0) < 32768, inflate_bits::half(far(t), 5 + inflate::dist_extra(dist_sym(t))) == 0, far(t) >= 0, far(t) < 4294967296, inflate_bits::half(rest(t), inflate::len_extra(len_sym(t)) + (5 + inflate::dist_extra(dist_sym(t)))) == 0, rest(t) >= 0, rest(t) < 4294967296,
-    {
-        turned_small(dist_sym(t), 5, 0, 0);
-        both(inflate_huffman::turn(dist_sym(t), 5, 0), 5, far_part(t), inflate::dist_extra(dist_sym(t)));
-        both(len_part(t), inflate::len_extra(len_sym(t)), far(t), 5 + inflate::dist_extra(dist_sym(t)));
+    #[summary("The symbol s has a code")]
+    spec fn has(a: &[u8], s: usize) -> bool {
+        s < a.len() && a[s] >= 1
     }
 
     #[summary("t is a byte or a copy that deflate has")]
@@ -317,24 +289,6 @@ mod deflate_steps {
         ensures LEN_OF[i] <= 28, inflate::len_base(LEN_OF[i]) <= i + 3, LEN_OF[i] < 28 ==> i + 3 < inflate::len_base(LEN_OF[i] + 1),
     {}
 
-    #[summary("The bits of the fixed code of the literal or length symbol y")]
-    #[effects(pure)]
-    #[uses(deflate_codes::number, deflate_codes::width, inflate::fixed_length)]
-    fn lit(y: u32) -> (r: Bits)
-        requires y < 288,
-        ensures r.n == deflate_codes::width(y), r.n >= 7, r.n <= 9, r.v == inflate_huffman::turn(deflate_codes::number(y), deflate_codes::width(y), 0), inflate_bits::half(r.v, r.n) == 0, r.v < 32768,
-    {
-        if y < 144 {
-            Bits { v: flip(48 + y as u64, 8), n: 8 }
-        } else if y < 256 {
-            Bits { v: flip(256 + y as u64, 9), n: 9 }
-        } else if y < 280 {
-            Bits { v: flip(y as u64 - 256, 7), n: 7 }
-        } else {
-            Bits { v: flip(y as u64 - 88, 8), n: 8 }
-        }
-    }
-
     proof fn long(d: &[u8], n: usize)
         ensures inflate_huffman::size(&inflate_huffman::seq(d, n)) == n,
         decreases n,
@@ -365,43 +319,60 @@ mod deflate_steps {
     }
 
     #[summary("The decoder reads the step at bit p and goes on behind it with its bytes")]
-    #[uses(code_at, dist_sym, fits, gives, inflate::total, inflate_bits::small, inflate_huffman::at, len_sym, rest_at, stands, takes)]
-    proof fn read(s: &[u8], p: i64, d: &[u8], i: usize, t: i64, max: usize)
-        requires fits(d, i, t), stands(s, p, t), p >= 0, p + takes(t) <= inflate::total(s), inflate_bits::small(s), d.len() <= max,
-        ensures inflate::body(&inflate::fixed_lit(288), &inflate::fixed_dist(32), s, p, &inflate_huffman::seq(d, i), max) == inflate::body(&inflate::fixed_lit(288), &inflate::fixed_dist(32), s, p + takes(t), &inflate_huffman::seq(d, i + gives(t)), max),
+    #[uses(coded, deflate_codes::all, dist_sym, far_part, fits, gives, has, inflate::total, inflate_bits::small, inflate_huffman::at, len_part, len_sym, small_parts, stands, takes, unit_at)]
+    proof fn read(a: &[u8], b: &[u8], s: &[u8], p: i64, d: &[u8], i: usize, t: i64, max: usize)
+        requires deflate_codes::sound(a), deflate_codes::sound(b), coded(a, b, t), fits(d, i, t), stands(a, b, s, p, t), p >= 0, p + takes(a, b, t) <= inflate::total(s), inflate_bits::small(s), d.len() <= max,
+        ensures inflate::body(&deflate_codes::all(a), &deflate_codes::all(b), s, p, &inflate_huffman::seq(d, i), max) == inflate::body(&deflate_codes::all(a), &deflate_codes::all(b), s, p + takes(a, b, t), &inflate_huffman::seq(d, i + gives(t)), max),
     {
         long(d, i);
         if t < 65536 {
-            wide(t);
-            deflate_codes::lit_entry(s, p, t);
-            inflate::literal_is(&inflate::fixed_lit(288), &inflate::fixed_dist(32), s, p, 512 * deflate_codes::width(t) + t, &inflate_huffman::seq(d, i), max);
+            read_byte(a, b, s, p, d, i, t, max);
         } else {
             let n: i64 = t / 65536;
             let k: i64 = t % 65536;
-            let a: usize = len_sym(t);
-            let b: usize = dist_sym(t);
-            len_near(28, n);
-            dist_near(29, k);
-            let y: usize = 257 + a;
-            wide(y);
-            deflate_codes::lit_entry(s, p, y);
-            assert((512 * deflate_codes::width(y) + y) / 512 == deflate_codes::width(y) && (512 * deflate_codes::width(y) + y) % 512 == y);
-            assert((2560 + b) / 512 == 5 && (2560 + b) % 512 == b);
-            let q: i64 = p + deflate_codes::width(y);
-            deflate_codes::dist_entry(s, q + inflate::len_extra(a), b);
-            inflate::matched_is(&inflate::fixed_dist(32), s, q, a, inflate::len_extra(a), 2560 + b, inflate::dist_extra(b), n, k, &inflate_huffman::seq(d, i), max);
+            parts(t);
+            let y: usize = 257 + len_sym(t);
+            let z: usize = dist_sym(t);
+            let e: i64 = inflate::len_extra(len_sym(t));
+            let m: i64 = inflate::dist_extra(z);
+            deflate_codes::small(a, y);
+            deflate_codes::small(b, z);
+            deflate_codes::read(a, s, p, y);
+            let q: i64 = p + a[y];
+            deflate_codes::read(b, s, q + e, z);
+            entry_parts(a[y], y);
+            entry_parts(b[z], z);
+            inflate::matched_is(&deflate_codes::all(b), s, q, len_sym(t), e, 512 * b[z] + z, m, n, k, &inflate_huffman::seq(d, i), max);
             copied(d, i, k, n);
-            inflate::match_is(&inflate::fixed_lit(288), &inflate::fixed_dist(32), s, p, 512 * deflate_codes::width(y) + y, p + takes(t), &inflate_huffman::seq(d, i), &inflate_huffman::seq(d, i + n), max);
+            inflate::match_is(&deflate_codes::all(a), &deflate_codes::all(b), s, p, 512 * a[y] + y, p + takes(a, b, t), &inflate_huffman::seq(d, i), &inflate_huffman::seq(d, i + n), max);
         }
     }
 
-    spec fn rest(t: i64) -> u64 {
-        over(len_part(t), inflate::len_extra(len_sym(t)), far(t))
+    #[uses(has, inflate_huffman::at)]
+    proof fn read_byte(a: &[u8], b: &[u8], s: &[u8], p: i64, d: &[u8], i: usize, x: usize, max: usize)
+        requires deflate_codes::sound(a), has(a, x), i < d.len(), d[i] == x, deflate_codes::code_at(a, s, p, x), p >= 0, p + inflate_huffman::at(a, x) <= inflate::total(s), inflate::total(s) <= 4611686018427387904, d.len() <= max,
+        ensures inflate::body(&deflate_codes::all(a), &deflate_codes::all(b), s, p, &inflate_huffman::seq(d, i), max) == inflate::body(&deflate_codes::all(a), &deflate_codes::all(b), s, p + inflate_huffman::at(a, x), &inflate_huffman::seq(d, i + 1), max),
+    {
+        long(d, i);
+        deflate_codes::small(a, x);
+        deflate_codes::read(a, s, p, x);
+        entry_parts(a[x], x);
+        inflate::literal_is(&deflate_codes::all(a), &deflate_codes::all(b), s, p, 512 * a[x] + x, &inflate_huffman::seq(d, i), max);
     }
 
-    #[summary("What follows the length symbol of the copy t stands at bit p")]
-    spec fn rest_at(s: &[u8], p: i64, t: i64) -> bool {
-        inflate_bits::low(s, p, inflate::len_extra(len_sym(t))) == t / 65536 - inflate::len_base(len_sym(t)) && inflate_bits::low(s, p + inflate::len_extra(len_sym(t)), 5) == inflate_huffman::turn(dist_sym(t), 5, 0) && inflate_bits::low(s, p + inflate::len_extra(len_sym(t)) + 5, inflate::dist_extra(dist_sym(t))) == t % 65536 - inflate::dist_base(dist_sym(t))
+    #[summary("A step takes 1 to 48 bits")]
+    #[uses(coded, has, inflate_huffman::at, small_parts, takes)]
+    proof fn sized(a: &[u8], b: &[u8], t: i64)
+        requires deflate_codes::sound(a), deflate_codes::sound(b), coded(a, b, t),
+        ensures takes(a, b, t) >= 1, takes(a, b, t) <= 48,
+    {
+        if t < 65536 {
+            deflate_codes::small(a, t);
+        } else {
+            parts(t);
+            deflate_codes::small(a, 257 + len_sym(t));
+            deflate_codes::small(b, dist_sym(t));
+        }
     }
 
     #[summary("The parts of a copy are as small as their bits")]
@@ -410,103 +381,116 @@ mod deflate_steps {
     }
 
     #[summary("Where the bits of the step t are read, it stands")]
-    #[uses(code_at, small_parts, stands, takes, turned, value)]
-    proof fn stand(s: &[u8], p: u64, t: i64)
-        requires known(t), p <= 2305843009213693952, inflate_bits::low(s, p, takes(t)) == value(t),
-        ensures stands(s, p, t),
+    #[uses(coded, deflate_codes::code_at, has, inflate_huffman::at, small_parts, stands, takes, value)]
+    proof fn stand(a: &[u8], b: &[u8], s: &[u8], p: u64, t: i64)
+        requires deflate_codes::sound(a), deflate_codes::sound(b), coded(a, b, t), p <= 2305843009213693952, inflate_bits::low(s, p, takes(a, b, t)) == value(a, b, t),
+        ensures stands(a, b, s, p, t),
     {
         if t >= 65536 {
             parts(t);
-            joined(t);
-            let a: usize = 257 + len_sym(t);
-            wide(a);
-            turned_small(deflate_codes::number(a), deflate_codes::width(a), 0, 0);
-            let w: i64 = deflate_codes::width(a);
+            let y: usize = 257 + len_sym(t);
             let e: i64 = inflate::len_extra(len_sym(t));
-            let m: i64 = inflate::dist_extra(dist_sym(t));
-            apart(s, p, turned(a), w, rest(t), e + (5 + m));
-            stand_rest(s, p + w, t);
+            let z: usize = dist_sym(t);
+            let m: i64 = inflate::dist_extra(z);
+            unit_small(a, y, e, len_part(t));
+            unit_small(b, z, m, far_part(t));
+            apart(s, p, unit(a, y, len_part(t)), a[y] + e, unit(b, z, far_part(t)), b[z] + m);
+            unit_stands(a, s, p, y, e, len_part(t));
+            unit_stands(b, s, p + (a[y] + e), z, m, far_part(t));
         }
     }
 
-    #[summary("Where the bits of the copy t behind its length symbol are read, they stand")]
-    #[uses(far, far_part, len_part, rest, rest_at, small_parts)]
-    proof fn stand_rest(s: &[u8], p: u64, t: i64)
-        requires small_parts(t), p <= 4611686018427387000, inflate_bits::low(s, p, inflate::len_extra(len_sym(t)) + (5 + inflate::dist_extra(dist_sym(t)))) == rest(t),
-        ensures rest_at(s, p, t),
-    {
-        joined(t);
-        let e: i64 = inflate::len_extra(len_sym(t));
-        let m: i64 = inflate::dist_extra(dist_sym(t));
-        apart(s, p, len_part(t), e, far(t), 5 + m);
-        apart(s, p + e, inflate_huffman::turn(dist_sym(t), 5, 0), 5, far_part(t), m);
+    #[summary("The bits of the step t stand in s from bit p on")]
+    spec fn stands(a: &[u8], b: &[u8], s: &[u8], p: i64, t: i64) -> bool {
+        if t < 65536 {
+            deflate_codes::code_at(a, s, p, t)
+        } else {
+            unit_at(a, s, p, 257 + len_sym(t), inflate::len_extra(len_sym(t)), len_part(t)) && unit_at(b, s, p + inflate_huffman::at(a, 257 + len_sym(t)) + inflate::len_extra(len_sym(t)), dist_sym(t), inflate::dist_extra(dist_sym(t)), far_part(t))
+        }
     }
 
-    #[summary("The bits of the step t stand in s from bit p on")]
-    spec fn stands(s: &[u8], p: i64, t: i64) -> bool {
-        if t < 65536 {
-            code_at(s, p, t)
+    #[summary("What stands before w stands on")]
+    #[uses(coded, deflate_codes::code_at, has, inflate_huffman::at, small_parts, stands, takes, unit_at)]
+    proof fn stands_kept(a: &[u8], b: &[u8], s: &[u8], t: &[u8], w: u64, p: i64, x: i64)
+        requires deflate_codes::sound(a), deflate_codes::sound(b), coded(a, b, x), stands(a, b, s, p, x), p >= 0, p + takes(a, b, x) <= w, deflate_bits::same(s, t, w), w <= 8 * s.len(), s.len() <= 288230376151711744, t.len() <= 288230376151711744,
+        ensures stands(a, b, t, p, x),
+    {
+        if x < 65536 {
+            code_kept(a, s, t, w, p, x);
         } else {
-            code_at(s, p, 257 + len_sym(t)) && rest_at(s, p + deflate_codes::width(257 + len_sym(t)), t)
+            parts(x);
+            let y: usize = 257 + len_sym(x);
+            let z: usize = dist_sym(x);
+            let e: i64 = inflate::len_extra(len_sym(x));
+            deflate_codes::small(a, y);
+            deflate_codes::small(b, z);
+            deflate_bits::still(s, t, w, p, a[y]);
+            deflate_bits::still(s, t, w, p + a[y], e);
+            deflate_bits::still(s, t, w, p + a[y] + e, b[z]);
+            deflate_bits::still(s, t, w, p + a[y] + e + b[z], inflate::dist_extra(z));
         }
     }
 
     #[summary("How many bits the step t takes")]
-    spec fn takes(t: i64) -> i64 {
+    spec fn takes(a: &[u8], b: &[u8], t: i64) -> i64 {
         if t < 65536 {
-            deflate_codes::width(t)
+            inflate_huffman::at(a, t)
         } else {
-            deflate_codes::width(257 + len_sym(t)) + inflate::len_extra(len_sym(t)) + 5 + inflate::dist_extra(dist_sym(t))
+            inflate_huffman::at(a, 257 + len_sym(t)) + inflate::len_extra(len_sym(t)) + (inflate_huffman::at(b, dist_sym(t)) + inflate::dist_extra(dist_sym(t)))
         }
     }
 
-    #[summary("The fixed code of the symbol y as it is written")]
-    spec fn turned(y: i64) -> u64 {
-        inflate_huffman::turn(deflate_codes::number(y), deflate_codes::width(y), 0)
+    #[summary("The code of the symbol s and behind it the bits x")]
+    spec fn unit(a: &[u8], s: usize, x: u64) -> u64 {
+        over(deflate_codes::turned(a, s), inflate_huffman::at(a, s), x)
     }
 
-    #[summary("The first n of n + m bits turned")]
-    proof fn turned_head(x: u64, n: u64, m: u64, a: u64, j: u64)
-        requires inflate_bits::half(a, j) == 0, j + n + m <= 15, a < 32768,
-        ensures inflate_bits::half(inflate_huffman::turn(x, n + m, a), m) == inflate_huffman::turn(x, n, a),
-        decreases n,
+    #[summary("The code of the symbol s stands at bit p, and behind it the e bits x")]
+    spec fn unit_at(a: &[u8], inp: &[u8], p: i64, s: usize, e: i64, x: i64) -> bool {
+        deflate_codes::code_at(a, inp, p, s) && inflate_bits::low(inp, p + inflate_huffman::at(a, s), e) == x
+    }
+
+    #[summary("The bits of the symbol s of a code with the e bits x behind them")]
+    #[effects(pure)]
+    #[uses(deflate_codes::ready, deflate_codes::spelled, has, inflate_huffman::at, unit)]
+    fn unit_bits(b: &deflate_codes::Book, s: usize, e: u32, x: u32) -> (r: Bits)
+        requires deflate_codes::ready(b), has(b.lens.as_slice(), s), e <= 13, x < 65536, inflate_bits::half(x, e) == 0,
+        ensures r.v == unit(b.lens.as_slice(), s, x), r.n == b.lens[s] + e, r.n >= 1, r.n <= 15 + e, r.v < 4294967296, inflate_bits::half(r.v, r.n) == 0,
     {
-        if n > 0 {
-            turned_small(x, 1, a, j);
-            assert(inflate_huffman::turn(x, 1, a) == 2 * a + x % 2);
-            turned_head(x / 2, n - 1, m, 2 * a + x % 2, j + 1);
-        } else {
-            dropped(x, m, a, j);
+        proof {
+            deflate_codes::small(b.lens.as_slice(), s);
+            unit_small(b.lens.as_slice(), s, e, x);
         }
+        let n: u32 = b.lens[s] as u32;
+        Bits { v: above(b.bits[s] as u64, n, x as u64), n: n + e }
     }
 
-    #[summary("The k bits of x turned are k bits")]
-    proof fn turned_small(x: u64, k: u64, a: u64, j: u64)
-        requires inflate_bits::half(a, j) == 0, j + k <= 15, a < 32768,
-        ensures inflate_bits::half(inflate_huffman::turn(x, k, a), j + k) == 0, inflate_huffman::turn(x, k, a) >= 0, inflate_huffman::turn(x, k, a) < 32768,
-        decreases k,
+    #[summary("A code and the bits behind it are as small as they are many")]
+    #[uses(has, inflate_huffman::at, unit)]
+    proof fn unit_small(a: &[u8], s: usize, e: u64, x: u64)
+        requires deflate_codes::sound(a), has(a, s), e <= 13, x < 65536, inflate_bits::half(x, e) == 0,
+        ensures unit(a, s, x) >= 0, unit(a, s, x) < 4294967296, inflate_bits::half(unit(a, s, x), a[s] + e) == 0, a[s] <= 15,
     {
-        inflate_bits::shr_is(a, j);
-        if k > 0 {
-            let c: u64 = 2 * a + x % 2;
-            let i: u64 = j + 1;
-            inflate_bits::shr_is(c, i);
-            assert(j < 15 && a < 32768 && a >> j == 0 && c == 2 * a + x % 2 && i == j + 1 ==> c >> i == 0 && c < 32768) by (bit_vector);
-            turned_small(x / 2, k - 1, c, i);
-        }
+        deflate_codes::small(a, s);
+        both(deflate_codes::turned(a, s), a[s], x, e);
+    }
+
+    #[summary("Where the bits of a code and of what follows are read, they stand")]
+    #[uses(deflate_codes::code_at, has, inflate_huffman::at, unit, unit_at)]
+    proof fn unit_stands(a: &[u8], inp: &[u8], p: u64, s: usize, e: u64, x: u64)
+        requires deflate_codes::sound(a), has(a, s), e <= 13, x < 65536, p <= 2305843009213694000, inflate_bits::low(inp, p, a[s] + e) == unit(a, s, x),
+        ensures unit_at(a, inp, p, s, e, x),
+    {
+        deflate_codes::small(a, s);
+        apart(inp, p, deflate_codes::turned(a, s), a[s], x, e);
     }
 
     #[summary("The bits of the step t as a number")]
-    spec fn value(t: i64) -> u64 {
+    spec fn value(a: &[u8], b: &[u8], t: i64) -> u64 {
         if t < 65536 {
-            turned(t)
+            deflate_codes::turned(a, t)
         } else {
-            over(turned(257 + len_sym(t)), deflate_codes::width(257 + len_sym(t)), rest(t))
+            over(unit(a, 257 + len_sym(t), len_part(t)), inflate_huffman::at(a, 257 + len_sym(t)) + inflate::len_extra(len_sym(t)), unit(b, dist_sym(t), far_part(t)))
         }
     }
-
-    #[uses(deflate_codes::width, inflate::fixed_length)]
-    proof fn wide(y: i64)
-        ensures deflate_codes::width(y) >= 7, deflate_codes::width(y) <= 9,
-    {}
 }

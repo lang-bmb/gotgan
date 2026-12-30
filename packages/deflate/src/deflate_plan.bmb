@@ -1,0 +1,378 @@
+#[summary("The codes that fit the steps of a block: how often each symbol comes, the codes for that, and the head that names them. That they are short is not proved, only that they are codes and have every symbol")]
+mod deflate_plan {
+    #[summary("How often each literal or length and each distance symbol comes, at most 4294967295 times")]
+    struct Counts { lit: Vec<u32>, dist: Vec<u32> }
+
+    #[summary("Codes of their own: those of the literals and lengths and of the distances, and the head")]
+    struct Own { lit: deflate_codes::Book, dist: deflate_codes::Book, head: deflate_head::Head }
+
+    spec fn all_known(x: &[u32]) -> bool {
+        forall|i: usize| i < x.len() ==> deflate_steps::known(#[trigger] x[i])
+    }
+
+    #[summary("The symbol s came")]
+    spec fn came(v: &[u32], s: usize) -> bool {
+        s < v.len() && v[s] >= 1
+    }
+
+    #[uses(came, more)]
+    proof fn came_kept(a: &[u32], b: &[u32], s: usize)
+        requires came(a, s), more(a, b),
+        ensures came(b, s),
+    {}
+
+    #[summary("Counts the symbols of the steps and one end code")]
+    #[effects(alloc)]
+    #[uses(came, wide)]
+    fn count(x: &[u32]) -> (r: Counts)
+        requires all_known(x),
+        ensures counted(&r, x, x.len()), came(r.lit.as_slice(), 256), wide(&r),
+    {
+        let mut c: Counts = Counts { lit: zeros(286), dist: zeros(30) };
+        c.lit[256] = 1;
+        for i in 0..x.len()
+            invariant all_known(x), wide(&c), counted(&c, x, i), came(c.lit.as_slice(), 256),
+        {
+            one(&mut c, x, i);
+        }
+        c
+    }
+
+    #[summary("The symbols of the first n steps came")]
+    spec fn counted(c: &Counts, x: &[u32], n: usize) -> bool
+        decreases n,
+    {
+        n == 0 || n <= x.len() && counted(c, x, n - 1) && used(c, x[n - 1])
+    }
+
+    proof fn counted_kept(c: &Counts, e: &Counts, x: &[u32], n: usize)
+        requires counted(c, x, n), more(c.lit.as_slice(), e.lit.as_slice()), more(c.dist.as_slice(), e.dist.as_slice()),
+        ensures counted(e, x, n),
+        decreases n,
+    {
+        if n > 0 {
+            counted_kept(c, e, x, n - 1);
+            used_kept(c, e, x[n - 1]);
+        }
+    }
+
+    #[summary("Whether every symbol that came has a code")]
+    #[effects(pure)]
+    #[uses(covers, covers_to, deflate_steps::has)]
+    fn covered(v: &[u32], a: &[u8]) -> (r: bool)
+        ensures r ==> covers(v, a),
+    {
+        for s in 0..v.len()
+            invariant covers_to(v, a, s),
+        {
+            if v[s] > 0 && (s >= a.len() || a[s] == 0) {
+                return false;
+            }
+        }
+        true
+    }
+
+    #[summary("Every symbol that came has a code")]
+    spec fn covers(v: &[u32], a: &[u8]) -> bool {
+        forall|s: usize| s < v.len() && #[trigger] v[s] >= 1 ==> deflate_steps::has(a, s)
+    }
+
+    spec fn covers_to(v: &[u32], a: &[u8], n: usize) -> bool {
+        forall|s: usize| s < n && s < v.len() && #[trigger] v[s] >= 1 ==> deflate_steps::has(a, s)
+    }
+
+    #[summary("How many lengths of the code c are given: those behind them are 0")]
+    #[effects(pure)]
+    #[uses(deflate_head::none_from, inflate_huffman::at)]
+    fn given(c: &[u8]) -> (r: usize)
+        requires c.len() == 19,
+        ensures r >= 4, r <= 19, deflate_head::none_from(c, r),
+    {
+        let mut h: usize = 19;
+        while h > 4 && nothing(c, h - 1)
+            invariant c.len() == 19, h >= 4, h <= 19, deflate_head::none_from(c, h),
+            decreases h,
+        {
+            h = h - 1;
+        }
+        h
+    }
+
+    #[summary("The codes can be written and have every symbol that came")]
+    spec fn good(o: &Own, c: &Counts) -> bool {
+        deflate_codes::ready(&o.lit) && deflate_codes::ready(&o.dist) && deflate_codes::sound(o.lit.lens.as_slice()) && deflate_codes::sound(o.dist.lens.as_slice()) && inflate_huffman::valid(&deflate_codes::all(o.lit.lens.as_slice()), false) && inflate_huffman::valid(&deflate_codes::all(o.dist.lens.as_slice()), false) && covers(c.lit.as_slice(), o.lit.lens.as_slice()) && covers(c.dist.as_slice(), o.dist.lens.as_slice()) && deflate_head::shaped(&o.head) && deflate_head::seven(o.head.code.lens.as_slice()) && deflate_head::splits(&o.head, o.lit.lens.as_slice(), o.dist.lens.as_slice())
+    }
+
+    #[uses(came, covers)]
+    proof fn has_came(v: &[u32], a: &[u8], s: usize)
+        requires came(v, s), covers(v, a),
+        ensures deflate_steps::has(a, s),
+    {}
+
+    #[summary("The head for the codes of the lengths a and b, or None when it cannot name them")]
+    #[effects(alloc)]
+    #[uses(deflate_codes::ready, deflate_head::none_from, deflate_head::seven, deflate_head::shaped, deflate_head::splits, deflate_tree::low, inflate_huffman::at, inflate_huffman::short)]
+    fn head(a: &[u8], b: &[u8]) -> (r: Option<deflate_head::Head>)
+        requires a.len() >= 257, a.len() <= 286, b.len() >= 1, b.len() <= 30, inflate_huffman::short(a), inflate_huffman::short(b),
+        ensures match r { None => true, Some(h) => deflate_head::shaped(&h) && deflate_head::seven(h.code.lens.as_slice()) && deflate_head::splits(&h, a, b), },
+    {
+        let v: Vec<u8> = joined(a, b);
+        match meta(v.as_slice()) {
+            None => None,
+            Some(c) => { let g: usize = given(c.lens.as_slice()); if names(c.lens.as_slice(), v.as_slice()) { Some(deflate_head::Head { lens: v, lit: a.len(), code: c, given: g }) } else { None } },
+        }
+    }
+
+    #[effects(alloc)]
+    #[uses(good, paired)]
+    fn headed(c: &Counts, a: deflate_codes::Book, b: deflate_codes::Book) -> (r: Option<Own>)
+        requires wide(c), paired(c, &a, &b),
+        ensures match r { None => true, Some(o) => good(&o, c), },
+    {
+        match head(a.lens.as_slice(), b.lens.as_slice()) {
+            None => None,
+            Some(h) => if shorter(c, a.lens.as_slice(), b.lens.as_slice(), &h) { Some(Own { lit: a, dist: b, head: h }) } else { None },
+        }
+    }
+
+    #[summary("The lengths a and then b")]
+    #[effects(alloc)]
+    #[uses(inflate::agree, inflate::part)]
+    fn joined(a: &[u8], b: &[u8]) -> (r: Vec<u8>)
+        requires a.len() <= 286, b.len() <= 30,
+        ensures r.len() == a.len() + b.len(), inflate::agree(r.as_slice(), a, a.len()), inflate::part(r.as_slice(), b, a.len()),
+    {
+        let mut v: Vec<u8> = Vec::new();
+        for i in 0..a.len()
+            invariant v.len() == i, inflate::agree(v.as_slice(), a, i),
+        {
+            v.push(a[i]);
+        }
+        for i in 0..b.len()
+            invariant v.len() == a.len() + i, inflate::agree(v.as_slice(), a, a.len()), part_to(v.as_slice(), b, a.len(), i),
+        {
+            v.push(b[i]);
+        }
+        v
+    }
+
+    #[summary("The code for the lengths v")]
+    #[effects(alloc)]
+    #[uses(deflate_head::seven, deflate_tree::low, inflate::agree, inflate_huffman::short)]
+    fn meta(v: &[u8]) -> (r: Option<deflate_codes::Book>)
+        ensures match r { None => true, Some(b) => deflate_codes::ready(&b) && deflate_codes::sound(b.lens.as_slice()) && b.lens.len() == 19 && deflate_head::seven(b.lens.as_slice()) && inflate_huffman::valid(&deflate_codes::all(b.lens.as_slice()), true), },
+    {
+        let mut n: [u32; 19] = [0; 19];
+        for i in 0..v.len()
+            invariant n.len() == 19,
+        {
+            let l: usize = v[i] as usize;
+            if l < 19 {
+                n[l] = n[l].wrapping_add(1);
+            }
+        }
+        deflate_codes::book(deflate_tree::lengths(&n, 7), true)
+    }
+
+    #[summary("What came in a came in b")]
+    spec fn more(a: &[u32], b: &[u32]) -> bool {
+        a.len() == b.len() && (forall|s: usize| s < b.len() && a[s] >= 1 ==> #[trigger] b[s] >= 1)
+    }
+
+    spec fn named_to(c: &[u8], v: &[u8], n: usize) -> bool {
+        forall|i: usize| i < n && i < v.len() ==> #[trigger] v[i] <= 15 && deflate_steps::has(c, v[i])
+    }
+
+    #[summary("Whether the lengths v have codes in c")]
+    #[effects(pure)]
+    #[uses(deflate_head::named, deflate_steps::has)]
+    fn names(c: &[u8], v: &[u8]) -> (r: bool)
+        ensures r ==> deflate_head::named(c, v),
+    {
+        for i in 0..v.len()
+            invariant named_to(c, v, i),
+        {
+            let l: usize = v[i] as usize;
+            if l > 15 || l >= c.len() || c[l] == 0 {
+                return false;
+            }
+        }
+        true
+    }
+
+    #[effects(pure)]
+    #[uses(inflate_huffman::at)]
+    fn nothing(c: &[u8], k: usize) -> (r: bool)
+        requires c.len() == 19, k < 19,
+        ensures r == (inflate_huffman::at(c, inflate::ORDER[k]) == 0),
+    {
+        c[inflate::ORDER[k] as usize] == 0
+    }
+
+    #[summary("Counts the symbols of step i")]
+    #[effects(pure)]
+    #[uses(all_known, came, deflate_steps::dist_sym, deflate_steps::known, deflate_steps::len_sym, more, used, wide)]
+    fn one(c: &mut Counts, x: &[u32], i: usize) -> ()
+        requires all_known(x), i < x.len(), wide(c), counted(c, x, i), came(c.lit.as_slice(), 256),
+        ensures counted(c, x, i + 1), wide(c), came(c.lit.as_slice(), 256),
+    {
+        let t: u32 = x[i];
+        if t < 65536 {
+            up(&mut c.lit, t as usize);
+        } else {
+            up(&mut c.lit, 257 + deflate_steps::len_find(t / 65536));
+            up(&mut c.dist, deflate_steps::dist_find(t % 65536));
+        }
+        proof {
+            counted_kept(old(c), c, x, i);
+        }
+    }
+
+    #[summary("The codes for symbols that come so often, or None where the fixed codes are no longer")]
+    #[effects(alloc)]
+    #[uses(deflate_codes::ready, deflate_codes::sound, paired, wide)]
+    fn own(c: &Counts) -> (r: Option<Own>)
+        requires wide(c),
+        ensures match r { None => true, Some(o) => good(&o, c), },
+    {
+        match deflate_codes::book(trimmed(c.lit.as_slice(), 257), false) {
+            None => None,
+            Some(a) => match deflate_codes::book(trimmed(c.dist.as_slice(), 1), false) { None => None, Some(b) => if covered(c.lit.as_slice(), a.lens.as_slice()) && covered(c.dist.as_slice(), b.lens.as_slice()) { headed(c, a, b) } else { None }, },
+        }
+    }
+
+    spec fn paired(c: &Counts, a: &deflate_codes::Book, b: &deflate_codes::Book) -> bool {
+        deflate_codes::ready(a) && deflate_codes::ready(b) && deflate_codes::sound(a.lens.as_slice()) && deflate_codes::sound(b.lens.as_slice()) && inflate_huffman::short(a.lens.as_slice()) && inflate_huffman::short(b.lens.as_slice()) && inflate_huffman::valid(&deflate_codes::all(a.lens.as_slice()), false) && inflate_huffman::valid(&deflate_codes::all(b.lens.as_slice()), false) && covers(c.lit.as_slice(), a.lens.as_slice()) && covers(c.dist.as_slice(), b.lens.as_slice()) && a.lens.len() >= 257 && a.lens.len() <= 286 && b.lens.len() >= 1 && b.lens.len() <= 30
+    }
+
+    spec fn part_to(a: &[u8], b: &[u8], o: usize, n: usize) -> bool {
+        forall|i: usize| i < n && i < b.len() ==> #[trigger] b[i] == a[o + i]
+    }
+
+    #[summary("Whether the codes a and b with their head take fewer bits than the fixed codes. The bits behind the symbols are the same in both")]
+    #[effects(pure)]
+    #[uses(deflate_head::shaped, wide)]
+    fn shorter(c: &Counts, a: &[u8], b: &[u8], h: &deflate_head::Head) -> bool
+        requires wide(c), deflate_head::shaped(h),
+    {
+        let mut own: u64 = 14 + 3 * h.given as u64;
+        for i in 0..h.lens.len()
+            invariant h.code.lens.len() == 19,
+        {
+            own = own.wrapping_add(width(h.code.lens.as_slice(), h.lens[i] as usize));
+        }
+        let mut fix: u64 = 0;
+        for s in 0..c.lit.len()
+            invariant wide(c),
+        {
+            own = own.wrapping_add((c.lit[s] as u64).wrapping_mul(width(a, s)));
+            fix = fix.wrapping_add((c.lit[s] as u64).wrapping_mul(if s < 144 { 8 } else if s < 256 { 9 } else if s < 280 { 7 } else { 8 }));
+        }
+        for s in 0..c.dist.len()
+            invariant wide(c),
+        {
+            own = own.wrapping_add((c.dist[s] as u64).wrapping_mul(width(b, s)));
+            fix = fix.wrapping_add((c.dist[s] as u64).wrapping_mul(5));
+        }
+        own < fix
+    }
+
+    #[summary("A step whose symbols came has codes that have every symbol that came")]
+    #[uses(deflate_steps::coded, deflate_steps::known, deflate_steps::small_parts, used)]
+    proof fn step_coded(c: &Counts, a: &[u8], b: &[u8], t: i64)
+        requires used(c, t), covers(c.lit.as_slice(), a), covers(c.dist.as_slice(), b),
+        ensures deflate_steps::coded(a, b, t),
+    {
+        if t < 65536 {
+            has_came(c.lit.as_slice(), a, t);
+        } else {
+            deflate_steps::parts(t);
+            has_came(c.lit.as_slice(), a, 257 + deflate_steps::len_sym(t));
+            has_came(c.dist.as_slice(), b, deflate_steps::dist_sym(t));
+        }
+    }
+
+    #[summary("The lengths of the codes for the counts v, without the zeros at the end, but at least so many")]
+    #[effects(alloc)]
+    #[uses(deflate_tree::low, inflate_huffman::short)]
+    fn trimmed(v: &[u32], least: usize) -> (r: Vec<u8>)
+        requires v.len() <= 320, least <= v.len(),
+        ensures r.len() >= least, r.len() <= v.len(), inflate_huffman::short(r.as_slice()),
+    {
+        let a: Vec<u8> = deflate_tree::lengths(v, 15);
+        let mut n: usize = a.len();
+        while n > least && a[n - 1] == 0
+            invariant n >= least, n <= a.len(),
+            decreases n,
+        {
+            n = n - 1;
+        }
+        let mut out: Vec<u8> = Vec::new();
+        for i in 0..n
+            invariant n <= a.len(), out.len() == i, deflate_tree::low(a.as_slice(), 15), deflate_tree::low(out.as_slice(), 15),
+        {
+            out.push(a[i]);
+        }
+        out
+    }
+
+    #[effects(pure)]
+    #[uses(came, more)]
+    fn up(v: &mut Vec<u32>, s: usize) -> ()
+        requires s < v.len(),
+        ensures v.len() == old(v).len(), more(old(v).as_slice(), v.as_slice()), came(v.as_slice(), s),
+    {
+        if v[s] < 4294967295 {
+            v[s] = v[s] + 1;
+        }
+    }
+
+    #[summary("The symbols of the step t came")]
+    spec fn used(c: &Counts, t: i64) -> bool {
+        deflate_steps::known(t) && (if t < 65536 { came(c.lit.as_slice(), t) } else { came(c.lit.as_slice(), 257 + deflate_steps::len_sym(t)) && came(c.dist.as_slice(), deflate_steps::dist_sym(t)) })
+    }
+
+    #[uses(deflate_steps::known, deflate_steps::small_parts, used)]
+    proof fn used_kept(c: &Counts, e: &Counts, t: i64)
+        requires used(c, t), more(c.lit.as_slice(), e.lit.as_slice()), more(c.dist.as_slice(), e.dist.as_slice()),
+        ensures used(e, t),
+    {
+        if t < 65536 {
+            came_kept(c.lit.as_slice(), e.lit.as_slice(), t);
+        } else {
+            deflate_steps::parts(t);
+            came_kept(c.lit.as_slice(), e.lit.as_slice(), 257 + deflate_steps::len_sym(t));
+            came_kept(c.dist.as_slice(), e.dist.as_slice(), deflate_steps::dist_sym(t));
+        }
+    }
+
+    #[summary("There is a count for each symbol")]
+    spec fn wide(c: &Counts) -> bool {
+        c.lit.len() == 286 && c.dist.len() == 30
+    }
+
+    #[effects(pure)]
+    #[uses(inflate_huffman::at)]
+    fn width(a: &[u8], s: usize) -> (r: u64)
+        ensures r == inflate_huffman::at(a, s),
+    {
+        if s < a.len() {
+            a[s] as u64
+        } else {
+            0
+        }
+    }
+
+    #[effects(alloc)]
+    fn zeros(n: usize) -> (r: Vec<u32>)
+        ensures r.len() == n,
+    {
+        let mut v: Vec<u32> = Vec::new();
+        for i in 0..n
+            invariant v.len() == i,
+        {
+            v.push(0);
+        }
+        v
+    }
+}

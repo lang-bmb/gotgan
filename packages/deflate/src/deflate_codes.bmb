@@ -1,257 +1,348 @@
-#[summary("The fixed codes of deflate (RFC 1951 3.2.6) as numbers, and that the decoder's specification reads them")]
+#[summary("The code that a list of lengths gives (RFC 1951 3.2.2) as it is written, and that the decoder's specification reads it")]
 mod deflate_codes {
-    proof fn dist_ends()
-        ensures dist_known(),
+    #[summary("A code: how many bits each symbol has, and the bits")]
+    struct Book { lens: Vec<u8>, bits: Vec<u32> }
+
+    #[uses(inflate_huffman::end)]
+    proof fn above(c: &inflate_huffman::Seq, x: u64, m: i64, l: i64)
+        requires m >= 1, m < l, l <= 15, x < 32768, inflate_bits::half(x, 15 - l) >= inflate_huffman::first(c, l),
+        ensures inflate_bits::half(x, 15 - m) >= inflate_huffman::end(c, m),
+        decreases l - m,
     {
-        inflate::fixed_dist_cnt(32, 1);
-        assert(inflate_huffman::first(&inflate::fixed_dist(32), 1) == 0 && inflate_huffman::end(&inflate::fixed_dist(32), 1) == 0);
-        inflate::fixed_dist_cnt(32, 2);
-        assert(inflate_huffman::first(&inflate::fixed_dist(32), 2) == 0 && inflate_huffman::end(&inflate::fixed_dist(32), 2) == 0);
-        inflate::fixed_dist_cnt(32, 3);
-        assert(inflate_huffman::first(&inflate::fixed_dist(32), 3) == 0 && inflate_huffman::end(&inflate::fixed_dist(32), 3) == 0);
-        inflate::fixed_dist_cnt(32, 4);
-        assert(inflate_huffman::first(&inflate::fixed_dist(32), 4) == 0 && inflate_huffman::end(&inflate::fixed_dist(32), 4) == 0);
-        inflate::fixed_dist_cnt(32, 5);
-        assert(inflate_huffman::first(&inflate::fixed_dist(32), 5) == 0 && inflate_huffman::end(&inflate::fixed_dist(32), 5) == 32);
+        inflate_bits::step(x, 15 - l);
+        inflate_huffman::cnt_pos(c, l - 1);
+        if m < l - 1 {
+            above(c, x, m, l - 1);
+        }
     }
 
-    #[uses(dist_known, inflate::entry, inflate_huffman::pick, inflate_huffman::sym)]
-    proof fn dist_entry(inp: &[u8], p: u64, s: i64)
-        requires p <= 4611686018427387904, s >= 0, s < 30, inflate_bits::low(inp, p, 5) == inflate_huffman::turn(s, 5, 0),
-        ensures inflate::entry(&inflate::fixed_dist(32), inp, p) == 2560 + s,
+    #[summary("The turn of l bits is that of 15 without the 15 - l last ones, and turning again gives them back")]
+    proof fn again(h: u64, l: u64, z: u64)
+        requires l <= 15, h < 32768, z < 32768, inflate_bits::half(h, l) == 0, inflate_bits::tail(z, l) == inflate_huffman::turn(h, l, 0),
+        ensures inflate_bits::half(inflate_huffman::turn(z, 15, 0), 15 - l) == h, inflate_huffman::turn(z, 15, 0) >= 0, inflate_huffman::turn(z, 15, 0) < 32768,
+    {
+        turned_head(h, l, 15 - l, 0, 0);
+        inflate_huffman::turned15(h);
+        inflate_huffman::turned15(z);
+        let g: u64 = h % 2 * 16384 + h / 2 % 2 * 8192 + h / 2 / 2 % 2 * 4096 + h / 2 / 2 / 2 % 2 * 2048 + h / 2 / 2 / 2 / 2 % 2 * 1024 + h / 2 / 2 / 2 / 2 / 2 % 2 * 512 + h / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 256 + h / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 128 + h / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 64 + h / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 32 + h / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 16 + h / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 8 + h / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 4 + h / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 2 + h / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 1;
+        let y: u64 = z % 2 * 16384 + z / 2 % 2 * 8192 + z / 2 / 2 % 2 * 4096 + z / 2 / 2 / 2 % 2 * 2048 + z / 2 / 2 / 2 / 2 % 2 * 1024 + z / 2 / 2 / 2 / 2 / 2 % 2 * 512 + z / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 256 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 128 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 64 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 32 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 16 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 8 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 4 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 2 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 1;
+        let k: u64 = 15 - l;
+        let t: u64 = inflate_huffman::turn(h, l, 0);
+        inflate_bits::shr_is(g, k);
+        inflate_bits::shr_is(h, l);
+        inflate_bits::mask_is(z, l);
+        inflate_bits::shr_is(y, k);
+        turns(h, l, z, g, y, k);
+    }
+
+    spec fn all(a: &[u8]) -> inflate_huffman::Seq {
+        inflate_huffman::seq(a, a.len())
+    }
+
+    #[summary("How many of the first s symbols have l bits")]
+    spec fn before(a: &[u8], s: usize, l: i64) -> i64 {
+        inflate_huffman::cnt(&inflate_huffman::seq(a, s), l)
+    }
+
+    #[summary("The codes that the lengths a give, or None when they do not give one. whole asks that no bits are left without a code")]
+    #[effects(alloc)]
+    #[uses(before, inflate_huffman::at, inflate_huffman::laned, inflate_huffman::short, inflate_huffman::valid, number, ready, sound, turned)]
+    fn book(lens: Vec<u8>, whole: bool) -> (r: Option<Book>)
+        requires lens.len() <= 320, inflate_huffman::short(lens.as_slice()),
+        ensures match r { None => !inflate_huffman::valid(&all(lens.as_slice()), whole), Some(b) => ready(&b) && b.lens.len() == lens.len() && inflate::agree(b.lens.as_slice(), lens.as_slice(), lens.len()) && all(b.lens.as_slice()) == all(lens.as_slice()) && inflate_huffman::valid(&all(b.lens.as_slice()), whole), },
+    {
+        let n: [u32; 16] = inflate_huffman::count(lens.as_slice());
+        match inflate_huffman::lanes(&n, lens.as_slice(), whole) {
+            None => None,
+            Some(t) => { let v: Vec<u32> = written(&t, lens.as_slice()); Some(Book { lens: lens, bits: v }) },
+        }
+    }
+
+    #[summary("The symbol s is the one with its place among those of its length")]
+    #[uses(before)]
+    proof fn chosen(a: &[u8], n: usize, s: usize)
+        requires s < n, n <= a.len(), n <= 65536,
+        ensures inflate_huffman::sel(&inflate_huffman::seq(a, n), a[s], before(a, s, a[s])) == s, before(a, s, a[s]) < before(a, n, a[s]),
+    {
+        few(a, s, a[s]);
+        chosen_from(a, n, s, a[s], before(a, s, a[s]));
+    }
+
+    #[uses(inflate_huffman::at)]
+    proof fn chosen_from(a: &[u8], n: usize, s: usize, l: i64, r: i64)
+        requires s < n, n <= a.len(), l == a[s], r == inflate_huffman::cnt(&inflate_huffman::seq(a, s), l),
+        ensures inflate_huffman::sel(&inflate_huffman::seq(a, n), l, r) == s, r < inflate_huffman::cnt(&inflate_huffman::seq(a, n), l),
+        decreases n,
+    {
+        inflate_huffman::size_seq(a, n - 1);
+        if s < n - 1 {
+            chosen_from(a, n - 1, s, l, r);
+        }
+    }
+
+    #[summary("The code of the symbol s stands at bit p")]
+    spec fn code_at(a: &[u8], inp: &[u8], p: i64, s: usize) -> bool {
+        inflate_bits::low(inp, p, inflate_huffman::at(a, s)) == turned(a, s)
+    }
+
+    #[summary("Bits turned behind a are dropped again")]
+    proof fn dropped(x: u64, m: u64, a: u64, j: u64)
+        requires inflate_bits::half(a, j) == 0, j + m <= 15, a < 32768,
+        ensures inflate_bits::half(inflate_huffman::turn(x, m, a), m) == a,
+        decreases m,
+    {
+        if m > 0 {
+            let c: u64 = 2 * a + x % 2;
+            turned_small(x, 1, a, j);
+            assert(inflate_huffman::turn(x, 1, a) == c);
+            dropped(x / 2, m - 1, c, j + 1);
+            turned_small(x / 2, m - 1, c, j + 1);
+            inflate_bits::step(inflate_huffman::turn(x / 2, m - 1, c), m - 1);
+        }
+    }
+
+    #[summary("There are at most s codes among s symbols")]
+    #[uses(before, inflate_huffman::cnt, inflate_huffman::seq)]
+    proof fn few(a: &[u8], s: usize, l: i64)
+        ensures before(a, s, l) >= 0, before(a, s, l) <= s,
+        decreases s,
+    {
+        if s > 0 {
+            few(a, s - 1, l);
+        }
+    }
+
+    #[summary("The fixed code of the distances")]
+    #[effects(alloc)]
+    #[uses(all, full, inflate_huffman::short, ready)]
+    fn fixed_dist() -> (r: Book)
+        ensures ready(&r), sound(r.lens.as_slice()), full(r.lens.as_slice()), r.lens.len() == 32, all(r.lens.as_slice()) == inflate::fixed_dist(32), inflate_huffman::valid(&all(r.lens.as_slice()), false),
+    {
+        let mut v: Vec<u8> = Vec::new();
+        for i in 0..32
+            invariant v.len() == i, inflate_huffman::seq(v.as_slice(), i) == inflate::fixed_dist(i), full(v.as_slice()), inflate_huffman::short(v.as_slice()),
+        {
+            push(&mut v, 5);
+        }
+        proof {
+            inflate::fixed_dist_valid();
+        }
+        surely(v)
+    }
+
+    #[summary("The fixed code of the literals and lengths")]
+    #[effects(alloc)]
+    #[uses(all, full, inflate::fixed_length, inflate_huffman::short, ready)]
+    fn fixed_lit() -> (r: Book)
+        ensures ready(&r), sound(r.lens.as_slice()), full(r.lens.as_slice()), r.lens.len() == 288, all(r.lens.as_slice()) == inflate::fixed_lit(288), inflate_huffman::valid(&all(r.lens.as_slice()), false),
+    {
+        let mut v: Vec<u8> = Vec::new();
+        for i in 0..288
+            invariant v.len() == i, inflate_huffman::seq(v.as_slice(), i) == inflate::fixed_lit(i), full(v.as_slice()), inflate_huffman::short(v.as_slice()),
+        {
+            push(&mut v, if i < 144 { 8 } else if i < 256 { 9 } else if i < 280 { 7 } else { 8 });
+        }
+        proof {
+            inflate::fixed_lit_valid();
+        }
+        surely(v)
+    }
+
+    #[summary("The n lowest bits of x, the last one first")]
+    #[effects(pure)]
+    fn flip(x: u64, n: u32) -> (r: u64)
+        requires n <= 15, x < 32768,
+        ensures r == inflate_huffman::turn(x, n, 0), r < 32768,
+    {
+        let y: u64 = inflate_huffman::flip15(x);
+        proof {
+            turned_small(x, n, 0, 0);
+            turned_head(x, n, 15 - n, 0, 0);
+            inflate_bits::shr_is(y, 15 - n);
+        }
+        y >> 15 - n
+    }
+
+    #[summary("Every symbol has a code")]
+    spec fn full(a: &[u8]) -> bool {
+        forall|s: usize| s < a.len() ==> #[trigger] a[s] >= 1
+    }
+
+    #[summary("The number of the code of the symbol s")]
+    spec fn number(a: &[u8], s: usize) -> i64 {
+        inflate_huffman::first(&all(a), inflate_huffman::at(a, s)) + before(a, s, inflate_huffman::at(a, s))
+    }
+
+    #[summary("Bits at or behind the first code of l bits are no shorter code")]
+    #[uses(inflate_huffman::end)]
+    proof fn passes(c: &inflate_huffman::Seq, x: u64, m: i64, l: i64)
+        requires m >= 1, m <= l, l <= 15, x < 32768, inflate_bits::half(x, 15 - l) >= inflate_huffman::first(c, l), inflate_bits::half(x, 15 - l) < inflate_huffman::end(c, l),
+        ensures inflate_huffman::clen(c, x, 15, m) == l,
+        decreases l - m,
+    {
+        if m < l {
+            above(c, x, m, l);
+            passes(c, x, m + 1, l);
+        }
+    }
+
+    #[summary("Bits that begin with the code of s are read as s")]
+    #[uses(all, before, inflate_huffman::at, inflate_huffman::end, inflate_huffman::pick, inflate_huffman::sym, number)]
+    proof fn picked(a: &[u8], s: usize, x: u64)
+        requires s < a.len(), a.len() <= 320, a[s] >= 1, a[s] <= 15, x < 32768, inflate_bits::half(x, 15 - a[s]) == number(a, s),
+        ensures inflate_huffman::pick(&all(a), x, 15) == 512 * a[s] + s,
+    {
+        chosen(a, a.len(), s);
+        few(a, s, a[s]);
+        passes(&all(a), x, 1, a[s]);
+    }
+
+    #[effects(alloc)]
+    #[uses(full, inflate::agree, inflate_huffman::at, inflate_huffman::short)]
+    fn push(v: &mut Vec<u8>, x: u8) -> ()
+        requires full(v.as_slice()), inflate_huffman::short(v.as_slice()), x >= 1, x <= 15,
+        ensures v.len() == old(v).len() + 1, full(v.as_slice()), inflate_huffman::short(v.as_slice()), inflate_huffman::seq(v.as_slice(), v.len()) == inflate_huffman::Seq::Cons(x, Box::new(inflate_huffman::seq(old(v).as_slice(), old(v).len()))),
+    {
+        v.push(x);
+        proof {
+            inflate::same_prefix(v.as_slice(), old(v).as_slice(), old(v).len());
+        }
+    }
+
+    #[summary("Where the code of s stands it is read as s, whatever comes behind it")]
+    #[uses(all, code_at, inflate::entry, inflate_huffman::at, inflate_huffman::short, sound, turned)]
+    proof fn read(a: &[u8], inp: &[u8], p: u64, s: usize)
+        requires sound(a), s < a.len(), a[s] >= 1, p <= 4611686018427387904, code_at(a, inp, p, s),
+        ensures inflate::entry(&all(a), inp, p) == 512 * a[s] + s,
     {
         let z: u64 = inflate_bits::low(inp, p, 15);
         inflate_bits::fits(inp, p, 15);
         assert((1 << 15) - 1 == 32767) by (bit_vector);
-        inflate_bits::take_low(inp, p, 15, 5);
-        top5(s, z);
-        dist_ends();
-        let x: u64 = inflate_huffman::turn(z, 15, 0);
-        inflate_bits::step(x, 13);
-        inflate_bits::step(x, 12);
-        inflate_bits::step(x, 11);
-        inflate_bits::step(x, 10);
-        assert(small_until(&inflate::fixed_dist(32), x, 4, 5));
-        assert(small_until(&inflate::fixed_dist(32), x, 3, 5));
-        assert(small_until(&inflate::fixed_dist(32), x, 2, 5));
-        assert(small_until(&inflate::fixed_dist(32), x, 1, 5));
-        skips(&inflate::fixed_dist(32), x, 1, 5);
-        picked_dist(32, s);
+        inflate_bits::take_low(inp, p, 15, a[s]);
+        small(a, s);
+        again(number(a, s), a[s], z);
+        picked(a, s, inflate_huffman::turn(z, 15, 0));
     }
 
-    spec fn dist_known() -> bool {
-        inflate_huffman::first(&inflate::fixed_dist(32), 1) == 0 && inflate_huffman::end(&inflate::fixed_dist(32), 1) == 0 && inflate_huffman::first(&inflate::fixed_dist(32), 2) == 0 && inflate_huffman::end(&inflate::fixed_dist(32), 2) == 0 && inflate_huffman::first(&inflate::fixed_dist(32), 3) == 0 && inflate_huffman::end(&inflate::fixed_dist(32), 3) == 0 && inflate_huffman::first(&inflate::fixed_dist(32), 4) == 0 && inflate_huffman::end(&inflate::fixed_dist(32), 4) == 0 && inflate_huffman::first(&inflate::fixed_dist(32), 5) == 0 && inflate_huffman::end(&inflate::fixed_dist(32), 5) == 32
+    #[summary("The codes are those of the lengths")]
+    spec fn ready(b: &Book) -> bool {
+        sound(b.lens.as_slice()) && b.bits.len() == b.lens.len() && spelled(b.lens.as_slice(), b.bits.as_slice(), b.lens.len())
     }
 
-    proof fn dist_size(n: usize)
-        requires n <= 32,
-        ensures inflate_huffman::size(&inflate::fixed_dist(n)) == n,
+    #[summary("A code is a number of its bits, and so it is turned")]
+    #[uses(all, before, inflate_huffman::at, inflate_huffman::end, inflate_huffman::room, inflate_huffman::short, number, sound, turned)]
+    proof fn small(a: &[u8], s: usize)
+        requires sound(a), s < a.len(), a[s] >= 1,
+        ensures a[s] <= 15, number(a, s) >= 0, number(a, s) < 32768, inflate_bits::half(number(a, s), a[s]) == 0, turned(a, s) >= 0, turned(a, s) < 32768, inflate_bits::half(turned(a, s), a[s]) == 0,
+    {
+        chosen(a, a.len(), s);
+        few(a, s, a[s]);
+        inflate_huffman::first_pos(&all(a), a[s]);
+        inflate_huffman::room_down(&all(a), a[s], 15);
+        inflate_huffman::top_small(a[s]);
+        under_top(number(a, s), a[s]);
+        turned_small(number(a, s), a[s], 0, 0);
+    }
+
+    #[summary("The lengths a leave room for all their codes")]
+    spec fn sound(a: &[u8]) -> bool {
+        a.len() <= 320 && inflate_huffman::short(a) && inflate_huffman::room(&all(a), 15)
+    }
+
+    #[summary("The first n codes as they are written")]
+    spec fn spelled(a: &[u8], v: &[u32], n: usize) -> bool {
+        n <= v.len() && n <= a.len() && (forall|s: usize| s < n && a[s] >= 1 ==> #[trigger] v[s] == turned(a, s))
+    }
+
+    #[summary("The code of lengths that make one")]
+    #[effects(alloc)]
+    #[uses(all, full, ready)]
+    fn surely(v: Vec<u8>) -> (r: Book)
+        requires v.len() <= 320, full(v.as_slice()), inflate_huffman::short(v.as_slice()), inflate_huffman::valid(&all(v.as_slice()), false),
+        ensures ready(&r), sound(r.lens.as_slice()), full(r.lens.as_slice()), r.lens.len() == v.len(), all(r.lens.as_slice()) == all(v.as_slice()), inflate_huffman::valid(&all(r.lens.as_slice()), false),
+    {
+        match book(v, false) {
+            None => Book { lens: Vec::new(), bits: Vec::new() },
+            Some(b) => b,
+        }
+    }
+
+    #[summary("The code of the symbol s as it is written, the first bit lowest")]
+    spec fn turned(a: &[u8], s: usize) -> u64 {
+        inflate_huffman::turn(number(a, s), inflate_huffman::at(a, s), 0)
+    }
+
+    #[summary("The first n of n + m bits turned")]
+    proof fn turned_head(x: u64, n: u64, m: u64, a: u64, j: u64)
+        requires inflate_bits::half(a, j) == 0, j + n + m <= 15, a < 32768,
+        ensures inflate_bits::half(inflate_huffman::turn(x, n + m, a), m) == inflate_huffman::turn(x, n, a),
         decreases n,
     {
         if n > 0 {
-            dist_size(n - 1);
-        }
-    }
-
-    #[summary("Where the numbers of the fixed literal and length codes of each length begin and end")]
-    proof fn lit_ends()
-        ensures lit_known(),
-    {
-        inflate::fixed_lit_cnt(288, 1);
-        assert(inflate_huffman::first(&inflate::fixed_lit(288), 1) == 0 && inflate_huffman::end(&inflate::fixed_lit(288), 1) == 0);
-        inflate::fixed_lit_cnt(288, 2);
-        assert(inflate_huffman::first(&inflate::fixed_lit(288), 2) == 0 && inflate_huffman::end(&inflate::fixed_lit(288), 2) == 0);
-        inflate::fixed_lit_cnt(288, 3);
-        assert(inflate_huffman::first(&inflate::fixed_lit(288), 3) == 0 && inflate_huffman::end(&inflate::fixed_lit(288), 3) == 0);
-        inflate::fixed_lit_cnt(288, 4);
-        assert(inflate_huffman::first(&inflate::fixed_lit(288), 4) == 0 && inflate_huffman::end(&inflate::fixed_lit(288), 4) == 0);
-        inflate::fixed_lit_cnt(288, 5);
-        assert(inflate_huffman::first(&inflate::fixed_lit(288), 5) == 0 && inflate_huffman::end(&inflate::fixed_lit(288), 5) == 0);
-        inflate::fixed_lit_cnt(288, 6);
-        assert(inflate_huffman::first(&inflate::fixed_lit(288), 6) == 0 && inflate_huffman::end(&inflate::fixed_lit(288), 6) == 0);
-        inflate::fixed_lit_cnt(288, 7);
-        assert(inflate_huffman::first(&inflate::fixed_lit(288), 7) == 0 && inflate_huffman::end(&inflate::fixed_lit(288), 7) == 24);
-        inflate::fixed_lit_cnt(288, 8);
-        assert(inflate_huffman::first(&inflate::fixed_lit(288), 8) == 48 && inflate_huffman::end(&inflate::fixed_lit(288), 8) == 200);
-        inflate::fixed_lit_cnt(288, 9);
-        assert(inflate_huffman::first(&inflate::fixed_lit(288), 9) == 400 && inflate_huffman::end(&inflate::fixed_lit(288), 9) == 512);
-    }
-
-    #[uses(inflate::entry, inflate::fixed_length, inflate_huffman::pick, inflate_huffman::sym, lit_known, number, width)]
-    proof fn lit_entry(inp: &[u8], p: u64, s: i64)
-        requires p <= 4611686018427387904, s >= 0, s < 288, inflate_bits::low(inp, p, width(s)) == inflate_huffman::turn(number(s), width(s), 0),
-        ensures inflate::entry(&inflate::fixed_lit(288), inp, p) == 512 * width(s) + s,
-    {
-        let z: u64 = inflate_bits::low(inp, p, 15);
-        let l: i64 = width(s);
-        let h: i64 = number(s);
-        inflate_bits::fits(inp, p, 15);
-        assert((1 << 15) - 1 == 32767) by (bit_vector);
-        inflate_bits::take_low(inp, p, 15, l);
-        if l == 7 {
-            top7(h, z);
-        } else if l == 8 {
-            top8(h, z);
+            turned_small(x, 1, a, j);
+            assert(inflate_huffman::turn(x, 1, a) == 2 * a + x % 2);
+            turned_head(x / 2, n - 1, m, 2 * a + x % 2, j + 1);
         } else {
-            top9(h, z);
+            dropped(x, m, a, j);
         }
-        lit_ends();
-        let x: u64 = inflate_huffman::turn(z, 15, 0);
-        inflate_bits::step(x, 6);
-        inflate_bits::step(x, 7);
-        inflate_bits::step(x, 8);
-        inflate_bits::step(x, 9);
-        inflate_bits::step(x, 10);
-        inflate_bits::step(x, 11);
-        inflate_bits::step(x, 12);
-        inflate_bits::step(x, 13);
-        assert(small_until(&inflate::fixed_lit(288), x, 8, l));
-        assert(small_until(&inflate::fixed_lit(288), x, 7, l));
-        assert(small_until(&inflate::fixed_lit(288), x, 6, l));
-        assert(small_until(&inflate::fixed_lit(288), x, 5, l));
-        assert(small_until(&inflate::fixed_lit(288), x, 4, l));
-        assert(small_until(&inflate::fixed_lit(288), x, 3, l));
-        assert(small_until(&inflate::fixed_lit(288), x, 2, l));
-        assert(small_until(&inflate::fixed_lit(288), x, 1, l));
-        skips(&inflate::fixed_lit(288), x, 1, l);
-        inflate::fixed_lit_cnt(288, l);
-        picked(288, l, h - inflate_huffman::first(&inflate::fixed_lit(288), l));
     }
 
-    spec fn lit_known() -> bool {
-        inflate_huffman::first(&inflate::fixed_lit(288), 1) == 0 && inflate_huffman::end(&inflate::fixed_lit(288), 1) == 0 && inflate_huffman::first(&inflate::fixed_lit(288), 2) == 0 && inflate_huffman::end(&inflate::fixed_lit(288), 2) == 0 && inflate_huffman::first(&inflate::fixed_lit(288), 3) == 0 && inflate_huffman::end(&inflate::fixed_lit(288), 3) == 0 && inflate_huffman::first(&inflate::fixed_lit(288), 4) == 0 && inflate_huffman::end(&inflate::fixed_lit(288), 4) == 0 && inflate_huffman::first(&inflate::fixed_lit(288), 5) == 0 && inflate_huffman::end(&inflate::fixed_lit(288), 5) == 0 && inflate_huffman::first(&inflate::fixed_lit(288), 6) == 0 && inflate_huffman::end(&inflate::fixed_lit(288), 6) == 0 && inflate_huffman::first(&inflate::fixed_lit(288), 7) == 0 && inflate_huffman::end(&inflate::fixed_lit(288), 7) == 24 && inflate_huffman::first(&inflate::fixed_lit(288), 8) == 48 && inflate_huffman::end(&inflate::fixed_lit(288), 8) == 200 && inflate_huffman::first(&inflate::fixed_lit(288), 9) == 400 && inflate_huffman::end(&inflate::fixed_lit(288), 9) == 512
-    }
-
-    proof fn lit_size(n: usize)
-        requires n <= 288,
-        ensures inflate_huffman::size(&inflate::fixed_lit(n)) == n,
-        decreases n,
+    #[summary("The k bits of x turned are k bits")]
+    proof fn turned_small(x: u64, k: u64, a: u64, j: u64)
+        requires inflate_bits::half(a, j) == 0, j + k <= 15, a < 32768,
+        ensures inflate_bits::half(inflate_huffman::turn(x, k, a), j + k) == 0, inflate_huffman::turn(x, k, a) >= 0, inflate_huffman::turn(x, k, a) < 32768,
+        decreases k,
     {
-        if n > 0 {
-            lit_size(n - 1);
+        inflate_bits::shr_is(a, j);
+        if k > 0 {
+            let c: u64 = 2 * a + x % 2;
+            let i: u64 = j + 1;
+            inflate_bits::shr_is(c, i);
+            assert(j < 15 && a < 32768 && a >> j == 0 && c == 2 * a + x % 2 && i == j + 1 ==> c >> i == 0 && c < 32768) by (bit_vector);
+            turned_small(x / 2, k - 1, c, i);
         }
     }
 
-    #[summary("The number of the fixed code of the literal or length symbol s")]
-    spec fn number(s: i64) -> i64 {
-        if s < 144 {
-            48 + s
-        } else {
-            if s < 256 {
-                256 + s
+    proof fn turns(h: u64, l: u64, z: u64, g: u64, y: u64, k: u64)
+        requires l <= 15, k == 15 - l, h < 32768, z < 32768, h >> l == 0, g == h % 2 * 16384 + h / 2 % 2 * 8192 + h / 2 / 2 % 2 * 4096 + h / 2 / 2 / 2 % 2 * 2048 + h / 2 / 2 / 2 / 2 % 2 * 1024 + h / 2 / 2 / 2 / 2 / 2 % 2 * 512 + h / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 256 + h / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 128 + h / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 64 + h / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 32 + h / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 16 + h / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 8 + h / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 4 + h / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 2 + h / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 1, y == z % 2 * 16384 + z / 2 % 2 * 8192 + z / 2 / 2 % 2 * 4096 + z / 2 / 2 / 2 % 2 * 2048 + z / 2 / 2 / 2 / 2 % 2 * 1024 + z / 2 / 2 / 2 / 2 / 2 % 2 * 512 + z / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 256 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 128 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 64 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 32 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 16 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 8 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 4 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 2 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 1, z & (1 << l) - 1 == g >> k,
+        ensures y >> k == h, y < 32768,
+    {
+        assert(l <= 15 && k == 15 - l && h < 32768 && z < 32768 && h >> l == 0 && g == h % 2 * 16384 + h / 2 % 2 * 8192 + h / 2 / 2 % 2 * 4096 + h / 2 / 2 / 2 % 2 * 2048 + h / 2 / 2 / 2 / 2 % 2 * 1024 + h / 2 / 2 / 2 / 2 / 2 % 2 * 512 + h / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 256 + h / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 128 + h / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 64 + h / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 32 + h / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 16 + h / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 8 + h / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 4 + h / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 2 + h / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 1 && y == z % 2 * 16384 + z / 2 % 2 * 8192 + z / 2 / 2 % 2 * 4096 + z / 2 / 2 / 2 % 2 * 2048 + z / 2 / 2 / 2 / 2 % 2 * 1024 + z / 2 / 2 / 2 / 2 / 2 % 2 * 512 + z / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 256 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 128 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 64 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 32 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 16 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 8 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 4 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 2 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 1 && z & (1 << l) - 1 == g >> k ==> y >> k == h && y < 32768) by (bit_vector);
+    }
+
+    proof fn under_top(x: u64, l: i64)
+        requires l >= 0, l <= 15, x < inflate_huffman::top(l),
+        ensures inflate_bits::half(x, l) == 0,
+        decreases l,
+    {
+        if l > 0 {
+            under_top(x / 2, l - 1);
+        }
+    }
+
+    #[summary("The codes of all symbols as they are written. A symbol without a code has 0")]
+    #[effects(alloc)]
+    #[uses(all, before, inflate_huffman::at, inflate_huffman::cnt, inflate_huffman::laned, inflate_huffman::seq, inflate_huffman::short, number, sound, turned)]
+    fn written(t: &inflate_huffman::Lanes, a: &[u8]) -> (r: Vec<u32>)
+        requires sound(a), inflate_huffman::laned(t, &all(a), 16),
+        ensures r.len() == a.len(), spelled(a, r.as_slice(), a.len()),
+    {
+        let mut next: [u32; 16] = t.first;
+        let mut v: Vec<u32> = Vec::new();
+        for i in 0..a.len()
+            invariant sound(a), v.len() == i, spelled(a, v.as_slice(), i), forall|l: usize| l >= 1 && l < 16 ==> #[trigger] next[l] == inflate_huffman::first(&all(a), l) + before(a, i, l),
+        {
+            let l: usize = a[i] as usize;
+            if l == 0 {
+                v.push(0);
             } else {
-                if s < 280 {
-                    s - 256
-                } else {
-                    s - 88
+                proof {
+                    small(a, i);
                 }
+                v.push(flip(next[l] as u64, l as u32) as u32);
+                next[l] = next[l] + 1;
             }
         }
-    }
-
-    #[uses(inflate::fixed_length)]
-    proof fn picked(n: usize, l: i64, r: i64)
-        requires n <= 288, l == 7 || l == 8 || l == 9, r >= 0, r < inflate_huffman::cnt(&inflate::fixed_lit(n), l),
-        ensures inflate_huffman::sel(&inflate::fixed_lit(n), l, r) == (if l == 7 { 256 + r } else { if l == 9 { 144 + r } else { if r < 144 { r } else { 136 + r } } }),
-        decreases n,
-    {
-        if n > 0 {
-            inflate::fixed_lit_cnt(n - 1, l);
-            inflate::fixed_lit_cnt(n, l);
-            lit_size(n - 1);
-            if r < inflate_huffman::cnt(&inflate::fixed_lit(n - 1), l) {
-                picked(n - 1, l, r);
-            }
-        }
-    }
-
-    proof fn picked_dist(n: usize, r: i64)
-        requires n <= 32, r >= 0, r < n,
-        ensures inflate_huffman::sel(&inflate::fixed_dist(n), 5, r) == r,
-        decreases n,
-    {
-        inflate::fixed_dist_cnt(n - 1, 5);
-        dist_size(n - 1);
-        if r < n - 1 {
-            picked_dist(n - 1, r);
-        }
-    }
-
-    #[summary("The search for a code goes on while the bits are no code")]
-    proof fn skips(c: &inflate_huffman::Seq, x: u64, l: i64, m: i64)
-        requires l >= 1, l <= m, m <= 15, small_until(c, x, l, m), inflate_bits::half(x, 15 - m) < inflate_huffman::end(c, m),
-        ensures inflate_huffman::clen(c, x, 15, l) == m,
-        decreases m - l,
-    {
-        if l < m {
-            skips(c, x, l + 1, m);
-        }
-    }
-
-    #[summary("The first bits of x are no code of l bits, nor of any length from there up to below m")]
-    spec fn small_until(c: &inflate_huffman::Seq, x: u64, l: i64, m: i64) -> bool
-        decreases m - l,
-    {
-        l >= m || inflate_bits::half(x, 15 - l) >= inflate_huffman::end(c, l) && small_until(c, x, l + 1, m)
-    }
-
-    #[summary("The 5 lowest bits of 15 turned are the 5 highest after the turn, and turning twice changes nothing")]
-    proof fn top5(h: u64, z: u64)
-        requires h < 32, z < 32768, inflate_bits::tail(z, 5) == inflate_huffman::turn(h, 5, 0),
-        ensures inflate_bits::half(inflate_huffman::turn(z, 15, 0), 10) == h, inflate_huffman::turn(z, 15, 0) < 32768, inflate_huffman::turn(z, 15, 0) >= 0,
-    {
-        inflate_huffman::turned15(z);
-        let y: u64 = z % 2 * 16384 + z / 2 % 2 * 8192 + z / 2 / 2 % 2 * 4096 + z / 2 / 2 / 2 % 2 * 2048 + z / 2 / 2 / 2 / 2 % 2 * 1024 + z / 2 / 2 / 2 / 2 / 2 % 2 * 512 + z / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 256 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 128 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 64 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 32 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 16 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 8 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 4 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 2 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 1;
-        let g: u64 = h % 2 * 16 + h / 2 % 2 * 8 + h / 2 / 2 % 2 * 4 + h / 2 / 2 / 2 % 2 * 2 + h / 2 / 2 / 2 / 2 % 2 * 1;
-        assert(inflate_huffman::turn(h, 5, 0) == g);
-        inflate_bits::mask_is(z, 5);
-        assert(h < 32 && z < 32768 && g == h % 2 * 16 + h / 2 % 2 * 8 + h / 2 / 2 % 2 * 4 + h / 2 / 2 / 2 % 2 * 2 + h / 2 / 2 / 2 / 2 % 2 * 1 && y == z % 2 * 16384 + z / 2 % 2 * 8192 + z / 2 / 2 % 2 * 4096 + z / 2 / 2 / 2 % 2 * 2048 + z / 2 / 2 / 2 / 2 % 2 * 1024 + z / 2 / 2 / 2 / 2 / 2 % 2 * 512 + z / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 256 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 128 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 64 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 32 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 16 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 8 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 4 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 2 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 1 && z & (1 << 5) - 1 == g ==> y >> 10 == h && y < 32768) by (bit_vector);
-        inflate_bits::shr_is(y, 10);
-    }
-
-    #[summary("The 7 lowest bits of 15 turned are the 7 highest after the turn, and turning twice changes nothing")]
-    proof fn top7(h: u64, z: u64)
-        requires h < 128, z < 32768, inflate_bits::tail(z, 7) == inflate_huffman::turn(h, 7, 0),
-        ensures inflate_bits::half(inflate_huffman::turn(z, 15, 0), 8) == h, inflate_huffman::turn(z, 15, 0) < 32768, inflate_huffman::turn(z, 15, 0) >= 0,
-    {
-        inflate_huffman::turned15(z);
-        let y: u64 = z % 2 * 16384 + z / 2 % 2 * 8192 + z / 2 / 2 % 2 * 4096 + z / 2 / 2 / 2 % 2 * 2048 + z / 2 / 2 / 2 / 2 % 2 * 1024 + z / 2 / 2 / 2 / 2 / 2 % 2 * 512 + z / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 256 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 128 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 64 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 32 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 16 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 8 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 4 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 2 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 1;
-        let g: u64 = h % 2 * 64 + h / 2 % 2 * 32 + h / 2 / 2 % 2 * 16 + h / 2 / 2 / 2 % 2 * 8 + h / 2 / 2 / 2 / 2 % 2 * 4 + h / 2 / 2 / 2 / 2 / 2 % 2 * 2 + h / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 1;
-        assert(inflate_huffman::turn(h, 7, 0) == g);
-        inflate_bits::mask_is(z, 7);
-        assert(h < 128 && z < 32768 && g == h % 2 * 64 + h / 2 % 2 * 32 + h / 2 / 2 % 2 * 16 + h / 2 / 2 / 2 % 2 * 8 + h / 2 / 2 / 2 / 2 % 2 * 4 + h / 2 / 2 / 2 / 2 / 2 % 2 * 2 + h / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 1 && y == z % 2 * 16384 + z / 2 % 2 * 8192 + z / 2 / 2 % 2 * 4096 + z / 2 / 2 / 2 % 2 * 2048 + z / 2 / 2 / 2 / 2 % 2 * 1024 + z / 2 / 2 / 2 / 2 / 2 % 2 * 512 + z / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 256 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 128 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 64 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 32 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 16 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 8 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 4 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 2 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 1 && z & (1 << 7) - 1 == g ==> y >> 8 == h && y < 32768) by (bit_vector);
-        inflate_bits::shr_is(y, 8);
-    }
-
-    #[summary("The 8 lowest bits of 15 turned are the 8 highest after the turn, and turning twice changes nothing")]
-    proof fn top8(h: u64, z: u64)
-        requires h < 256, z < 32768, inflate_bits::tail(z, 8) == inflate_huffman::turn(h, 8, 0),
-        ensures inflate_bits::half(inflate_huffman::turn(z, 15, 0), 7) == h, inflate_huffman::turn(z, 15, 0) < 32768, inflate_huffman::turn(z, 15, 0) >= 0,
-    {
-        inflate_huffman::turned15(z);
-        let y: u64 = z % 2 * 16384 + z / 2 % 2 * 8192 + z / 2 / 2 % 2 * 4096 + z / 2 / 2 / 2 % 2 * 2048 + z / 2 / 2 / 2 / 2 % 2 * 1024 + z / 2 / 2 / 2 / 2 / 2 % 2 * 512 + z / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 256 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 128 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 64 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 32 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 16 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 8 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 4 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 2 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 1;
-        let g: u64 = h % 2 * 128 + h / 2 % 2 * 64 + h / 2 / 2 % 2 * 32 + h / 2 / 2 / 2 % 2 * 16 + h / 2 / 2 / 2 / 2 % 2 * 8 + h / 2 / 2 / 2 / 2 / 2 % 2 * 4 + h / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 2 + h / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 1;
-        assert(inflate_huffman::turn(h, 8, 0) == g);
-        inflate_bits::mask_is(z, 8);
-        assert(h < 256 && z < 32768 && g == h % 2 * 128 + h / 2 % 2 * 64 + h / 2 / 2 % 2 * 32 + h / 2 / 2 / 2 % 2 * 16 + h / 2 / 2 / 2 / 2 % 2 * 8 + h / 2 / 2 / 2 / 2 / 2 % 2 * 4 + h / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 2 + h / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 1 && y == z % 2 * 16384 + z / 2 % 2 * 8192 + z / 2 / 2 % 2 * 4096 + z / 2 / 2 / 2 % 2 * 2048 + z / 2 / 2 / 2 / 2 % 2 * 1024 + z / 2 / 2 / 2 / 2 / 2 % 2 * 512 + z / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 256 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 128 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 64 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 32 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 16 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 8 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 4 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 2 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 1 && z & (1 << 8) - 1 == g ==> y >> 7 == h && y < 32768) by (bit_vector);
-        inflate_bits::shr_is(y, 7);
-    }
-
-    #[summary("The 9 lowest bits of 15 turned are the 9 highest after the turn, and turning twice changes nothing")]
-    proof fn top9(h: u64, z: u64)
-        requires h < 512, z < 32768, inflate_bits::tail(z, 9) == inflate_huffman::turn(h, 9, 0),
-        ensures inflate_bits::half(inflate_huffman::turn(z, 15, 0), 6) == h, inflate_huffman::turn(z, 15, 0) < 32768, inflate_huffman::turn(z, 15, 0) >= 0,
-    {
-        inflate_huffman::turned15(z);
-        let y: u64 = z % 2 * 16384 + z / 2 % 2 * 8192 + z / 2 / 2 % 2 * 4096 + z / 2 / 2 / 2 % 2 * 2048 + z / 2 / 2 / 2 / 2 % 2 * 1024 + z / 2 / 2 / 2 / 2 / 2 % 2 * 512 + z / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 256 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 128 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 64 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 32 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 16 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 8 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 4 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 2 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 1;
-        let g: u64 = h % 2 * 256 + h / 2 % 2 * 128 + h / 2 / 2 % 2 * 64 + h / 2 / 2 / 2 % 2 * 32 + h / 2 / 2 / 2 / 2 % 2 * 16 + h / 2 / 2 / 2 / 2 / 2 % 2 * 8 + h / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 4 + h / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 2 + h / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 1;
-        assert(inflate_huffman::turn(h, 9, 0) == g);
-        inflate_bits::mask_is(z, 9);
-        assert(h < 512 && z < 32768 && g == h % 2 * 256 + h / 2 % 2 * 128 + h / 2 / 2 % 2 * 64 + h / 2 / 2 / 2 % 2 * 32 + h / 2 / 2 / 2 / 2 % 2 * 16 + h / 2 / 2 / 2 / 2 / 2 % 2 * 8 + h / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 4 + h / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 2 + h / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 1 && y == z % 2 * 16384 + z / 2 % 2 * 8192 + z / 2 / 2 % 2 * 4096 + z / 2 / 2 / 2 % 2 * 2048 + z / 2 / 2 / 2 / 2 % 2 * 1024 + z / 2 / 2 / 2 / 2 / 2 % 2 * 512 + z / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 256 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 128 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 64 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 32 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 16 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 8 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 4 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 2 + z / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 % 2 * 1 && z & (1 << 9) - 1 == g ==> y >> 6 == h && y < 32768) by (bit_vector);
-        inflate_bits::shr_is(y, 6);
-    }
-
-    spec fn width(s: i64) -> i64 {
-        inflate::fixed_length(s)
+        v
     }
 }

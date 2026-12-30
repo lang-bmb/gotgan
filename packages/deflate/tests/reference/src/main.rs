@@ -52,28 +52,8 @@ impl Bits {
         self.0.extend((0..n).rev().map(|i| v >> i & 1 == 1));
     }
 
-    fn symbol(&mut self, s: usize) {
-        match s {
-            0..=143 => self.code(48 + s, 8),
-            144..=255 => self.code(400 + s - 144, 9),
-            256..=279 => self.code(s - 256, 7),
-            _ => self.code(192 + s - 280, 8),
-        }
-    }
-
-    fn copy(&mut self, n: usize, k: usize) {
-        let l = LEN.iter().rposition(|x| x.0 <= n).unwrap();
-        self.symbol(257 + l);
-        self.number(n - LEN[l].0, LEN[l].1);
-        // The distance symbols: 0 to 3, then two for each number of extra bits.
-        let (mut base, mut extra, mut s) = (1, 0, 0);
-        while base + (1 << extra) <= k {
-            base += 1 << extra;
-            s += 1;
-            extra = if s < 4 { 0 } else { s as u32 / 2 - 1 };
-        }
-        self.code(s, 5);
-        self.number(k - base, extra);
+    fn symbol(&mut self, a: &[u32], s: usize) {
+        self.code(number(a, s), a[s]);
     }
 
     fn bytes(&self) -> Vec<u8> {
@@ -81,12 +61,125 @@ impl Bits {
     }
 }
 
-/// One block with the fixed codes. At each place the last place with the same hash of three bytes is
-/// tried, when it is at most 32768 back; three bytes alike or more are a copy of up to 258.
-pub fn compress(d: &[u8]) -> Vec<u8> {
-    let mut last = std::collections::HashMap::new();
+/// The code of the symbol s: the codes are given out by length and then by symbol (RFC 1951 3.2.2).
+fn number(a: &[u32], s: usize) -> usize {
+    (0..a.len()).filter(|&t| a[t] > 0 && (a[t], t) < (a[s], s)).map(|t| 1 << (a[s] - a[t])).sum()
+}
+
+/// The symbols that stand for a length and a distance, with the bits behind them.
+fn parts(n: usize, k: usize) -> [(usize, usize, u32); 2] {
+    let l = LEN.iter().rposition(|x| x.0 <= n).unwrap();
+    // The distance symbols: 0 to 3, then two for each number of extra bits.
+    let (mut base, mut extra, mut s) = (1, 0, 0);
+    while base + (1 << extra) <= k {
+        base += 1 << extra;
+        s += 1;
+        extra = if s < 4 { 0 } else { s as u32 / 2 - 1 };
+    }
+    [(257 + l, n - LEN[l].0, LEN[l].1), (s, k - base, extra)]
+}
+
+/// The lengths of a code for symbols that come so often. The two trees that weigh least are joined until one is
+/// left; a symbol goes before a tree of the same weight, and otherwise what was there first. A tree is the list of
+/// its symbols with their depths. Then the lengths over max are made shorter and others longer until they fit.
+fn lengths(freq: &[usize], max: u32) -> Vec<u32> {
+    let mut a = vec![0; freq.len()];
+    let mut symbols: Vec<usize> = (0..freq.len()).filter(|&s| freq[s] > 0).collect();
+    symbols.sort_by_key(|&s| freq[s]);
+    if let [s] = symbols[..] {
+        a[s] = 1;
+    }
+    let mut trees: Vec<(usize, bool, usize, Vec<(usize, u32)>)> =
+        symbols.iter().enumerate().map(|(i, &s)| (freq[s], true, i, vec![(s, 0)])).collect();
+    let mut made = 0;
+    while trees.len() > 1 {
+        trees.sort_by_key(|t| (t.0, !t.1, t.2));
+        let (x, y) = (trees.remove(0), trees.remove(0));
+        let both = x.3.iter().chain(&y.3).map(|&(s, n)| (s, n + 1)).collect();
+        trees.push((x.0 + y.0, false, made, both));
+        made += 1;
+        if trees.len() == 1 {
+            let mut many = vec![0usize; max as usize + 1];
+            for &(_, n) in &trees[0].3 {
+                many[n.min(max) as usize] += 1;
+            }
+            while many.iter().enumerate().skip(1).map(|(n, m)| m << (max as usize - n)).sum::<usize>() > 1 << max {
+                let n = (1..max as usize).rev().find(|&n| many[n] > 0).unwrap();
+                many[max as usize] -= 1;
+                many[n] -= 1;
+                many[n + 1] += 2;
+            }
+            let all = (1..=max).rev().flat_map(|n| vec![n; many[n as usize]]);
+            for (&s, n) in symbols.iter().zip(all) {
+                a[s] = n;
+            }
+        }
+    }
+    a
+}
+
+/// The lengths without the zeros at the end.
+fn trimmed(mut a: Vec<u32>, least: usize) -> Vec<u32> {
+    while a.len() > least && a.last() == Some(&0) {
+        a.pop();
+    }
+    a
+}
+
+fn counts(of: impl Iterator<Item = usize>, n: usize) -> Vec<usize> {
+    let mut c = vec![0; n];
+    of.for_each(|s| c[s] += 1);
+    c
+}
+
+/// The bits of a block that gives the steps in the codes a and b.
+fn block(steps: &[Step], head: Bits, a: &[u32], b: &[u32]) -> Bits {
+    let mut out = head;
+    for t in steps {
+        match *t {
+            Step::Byte(x) => out.symbol(a, x),
+            Step::Copy(n, k) => {
+                let [x, y] = parts(n, k);
+                out.symbol(a, x.0);
+                out.number(x.1, x.2);
+                out.symbol(b, y.0);
+                out.number(y.1, y.2);
+            }
+        }
+    }
+    out.symbol(a, 256);
+    out
+}
+
+/// The head of a block with codes of its own (RFC 1951 3.2.7). The repeating symbols are not used.
+fn head(a: &[u32], b: &[u32]) -> Option<Bits> {
+    let order = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+    let all: Vec<usize> = a.iter().chain(b).map(|&n| n as usize).collect();
+    let c = lengths(&counts(all.iter().copied(), 19), 7);
+    if c.iter().filter(|&&n| n > 0).count() < 2 {
+        return None;
+    }
+    let given = trimmed(order.iter().map(|&s| c[s]).collect(), 4);
     let mut out = Bits(Vec::new());
-    out.number(3, 3);
+    out.number(5, 3);
+    out.number(a.len() - 257, 5);
+    out.number(b.len() - 1, 5);
+    out.number(given.len() - 4, 4);
+    given.iter().for_each(|&n| out.number(n as usize, 3));
+    all.iter().for_each(|&s| out.symbol(&c, s));
+    Some(out)
+}
+
+enum Step {
+    Byte(usize),
+    Copy(usize, usize),
+}
+
+/// At each place the last place with the same hash of three bytes is tried, when it is at most 32768 back; three
+/// bytes alike or more are a copy of up to 258.
+fn steps(d: &[u8]) -> Vec<Step> {
+    let mut last = std::collections::HashMap::new();
+    let mut out = Vec::new();
     let mut i = 0;
     while i < d.len() {
         let mut n = 0;
@@ -101,14 +194,40 @@ pub fn compress(d: &[u8]) -> Vec<u8> {
             }
         }
         if n >= 3 {
-            out.copy(n, k);
+            out.push(Step::Copy(n, k));
             i += n;
         } else {
-            out.symbol(d[i] as usize);
+            out.push(Step::Byte(d[i] as usize));
             i += 1;
         }
     }
-    out.symbol(256);
+    out
+}
+
+/// One block: with codes of its own where that is shorter, and otherwise with the fixed ones (RFC 1951 3.2.6).
+pub fn compress(d: &[u8]) -> Vec<u8> {
+    let steps = steps(d);
+    let symbol = |t: &Step| match *t {
+        Step::Byte(x) => x,
+        Step::Copy(n, k) => parts(n, k)[0].0,
+    };
+    let distance = |t: &Step| match *t {
+        Step::Byte(_) => None,
+        Step::Copy(n, k) => Some(parts(n, k)[1].0),
+    };
+    let a = trimmed(lengths(&counts(steps.iter().map(symbol).chain([256]), 286), 15), 257);
+    let b = trimmed(lengths(&counts(steps.iter().filter_map(distance), 30), 15), 1);
+    let mut plain = Bits(Vec::new());
+    plain.number(3, 3);
+    let fixed: Vec<u32> = (0..288).map(|s| if s < 144 { 8 } else if s < 256 { 9 } else if s < 280 { 7 } else { 8 }).collect();
+    let mut out = block(&steps, plain, &fixed, &[5; 32]);
+    if let Some(h) = head(&a, &b) {
+        let own = block(&steps, h, &a, &b);
+        // The three bits of the kind are in both and do not matter.
+        if own.0.len() < out.0.len() {
+            out = own;
+        }
+    }
     let v = out.bytes();
     assert!(miniz_oxide::inflate::decompress_to_vec(&v).unwrap() == d);
     v
@@ -158,6 +277,23 @@ fn main() {
     for n in 0..150 {
         let m = 2 + n as u64 % 5;
         all.push((0..r.below(400)).map(|_| 97 + r.below(m) as u8).collect());
+    }
+    // Letters that come as often as the numbers of Fibonacci say: the tree is deeper than a code may be.
+    for n in [8, 14, 17, 18, 19] {
+        let mut v = Vec::new();
+        let (mut x, mut y) = (1, 1);
+        for s in 0..n {
+            v.extend(vec![97 + s as u8; x]);
+            (x, y) = (y, x + y);
+        }
+        for i in (1..v.len()).rev() {
+            v.swap(i, r.below(i as u64 + 1));
+        }
+        all.push(v);
+    }
+    // Every byte, some of them often.
+    for n in 1..12 {
+        all.push((0..300 * n).map(|_| (r.below(256) & r.below(256 >> (n % 5))) as u8).collect());
     }
     for d in all {
         println!("|{}|{}", pack(&d), pack(&compress(&d)));

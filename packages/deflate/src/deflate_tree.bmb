@@ -1,0 +1,210 @@
+#[summary("How long the codes of the symbols are to be, from how often they come. Nothing is proved about it but that the lengths are few bits: deflate_codes::book says whether they make a code")]
+mod deflate_tree {
+    #[summary("One more than the depth of the node p, but at most max")]
+    #[effects(pure)]
+    fn deeper(depth: &[u8], p: u16, max: usize) -> (r: u8)
+        requires max <= 15,
+        ensures r <= max,
+    {
+        let q: usize = p as usize;
+        if q < depth.len() && (depth[q] as usize) < max {
+            depth[q] + 1
+        } else {
+            max as u8
+        }
+    }
+
+    #[summary("How many leaves of the tree of least weight are at each depth. The keys are in order; each has the weight of its symbol above the nine bits of the symbol")]
+    #[effects(alloc)]
+    fn depths(keys: &[u64], max: usize) -> (r: [u32; 16])
+        requires keys.len() >= 2, keys.len() <= 320, max >= 1, max <= 15,
+    {
+        let n: usize = keys.len();
+        let mut sums: [u64; 320] = [0; 320];
+        let mut leaf_up: [u16; 320] = [0; 320];
+        let mut node_up: [u16; 320] = [0; 320];
+        let mut i: usize = 0;
+        let mut j: usize = 0;
+        for k in 0..n - 1
+            invariant n == keys.len(), n >= 2, n <= 320, i + j == 2 * k, i <= n, j <= k,
+        {
+            let mut sum: u64 = 0;
+            for t in 0..2
+                invariant n == keys.len(), n >= 2, n <= 320, k < n - 1, i + j == 2 * k + t, i <= n, j <= k,
+            {
+                if i < n && (j >= k || keys[i] / 512 <= sums[j]) {
+                    sum = sum.wrapping_add(keys[i] / 512);
+                    leaf_up[i] = k as u16;
+                    i = i + 1;
+                } else {
+                    sum = sum.wrapping_add(sums[j]);
+                    node_up[j] = k as u16;
+                    j = j + 1;
+                }
+            }
+            sums[k] = sum;
+        }
+        let mut depth: [u8; 320] = [0; 320];
+        let mut k: usize = n - 2;
+        while k > 0
+            invariant k < 320,
+            decreases k,
+        {
+            k = k - 1;
+            depth[k] = deeper(&depth, node_up[k], max);
+        }
+        let mut num: [u32; 16] = [0; 16];
+        for m in 0..n
+            invariant n == keys.len(), n <= 320, max >= 1, max <= 15,
+        {
+            let l: usize = deeper(&depth, leaf_up[m], max) as usize;
+            num[l] = num[l].wrapping_add(1);
+        }
+        num
+    }
+
+    #[summary("Moves leaves until the codes fit into max bits")]
+    #[effects(pure)]
+    fn fit(num: &mut [u32], max: usize) -> ()
+        requires num.len() == 16, max >= 1, max <= 15,
+        ensures num.len() == 16,
+    {
+        let mut total: u32 = 0;
+        for l in 1..max + 1
+            invariant num.len() == 16, max <= 15,
+        {
+            total = total.wrapping_add(num[l].wrapping_mul(1 << (max - l) as u32));
+        }
+        while total > 1 << max as u32
+            invariant num.len() == 16, max >= 1, max <= 15,
+            decreases total,
+        {
+            num[max] = num[max].wrapping_sub(1);
+            let mut l: usize = max - 1;
+            while l > 0 && num[l] == 0
+                invariant num.len() == 16, l < max, max <= 15,
+                decreases l,
+            {
+                l = l - 1;
+            }
+            num[l] = num[l].wrapping_sub(1);
+            num[l + 1] = num[l + 1].wrapping_add(2);
+            total = total - 1;
+        }
+    }
+
+    #[summary("Gives the lengths out: the symbols that come most rarely get the longest codes")]
+    #[effects(alloc)]
+    #[uses(low)]
+    fn given(n: usize, keys: &[u64], num: &[u32], max: usize) -> (r: Vec<u8>)
+        requires num.len() == 16, max <= 15, n <= 320,
+        ensures r.len() == n, low(r.as_slice(), max),
+    {
+        let mut out: Vec<u8> = zeros(n);
+        let mut i: usize = 0;
+        let mut l: usize = max;
+        while l > 0
+            invariant i <= keys.len(), l <= max, max <= 15, num.len() == 16, out.len() == n, low(out.as_slice(), max),
+            decreases l,
+        {
+            let e: usize = i;
+            while i < keys.len() && ((i - e) as u64) < num[l] as u64
+                invariant i <= keys.len(), e <= i, l <= max, max <= 15, num.len() == 16, out.len() == n, low(out.as_slice(), max),
+                decreases keys.len() - i,
+            {
+                let s: usize = (keys[i] % 512) as usize;
+                if s < out.len() {
+                    out[s] = l as u8;
+                }
+                i = i + 1;
+            }
+            l = l - 1;
+        }
+        out
+    }
+
+    #[summary("The symbols that come at all, the rarest first: how often above the nine bits of the symbol")]
+    #[effects(alloc)]
+    fn keys(freq: &[u32]) -> (r: Vec<u64>)
+        requires freq.len() <= 320,
+        ensures r.len() <= freq.len(),
+    {
+        let mut v: Vec<u64> = Vec::new();
+        for i in 0..freq.len()
+            invariant freq.len() <= 320, v.len() <= i,
+        {
+            if freq[i] > 0 {
+                v.push(freq[i] as u64 * 512 + i as u64);
+            }
+        }
+        sort(&mut v);
+        v
+    }
+
+    #[summary("The lengths of the codes, at most max bits each, for symbols that come so often. A symbol that does not come has 0")]
+    #[effects(alloc)]
+    #[uses(low)]
+    fn lengths(freq: &[u32], max: usize) -> (r: Vec<u8>)
+        requires freq.len() <= 320, max >= 1, max <= 15,
+        ensures r.len() == freq.len(), low(r.as_slice(), max),
+    {
+        let v: Vec<u64> = keys(freq);
+        let mut num: [u32; 16] = [0; 16];
+        if v.len() < 2 {
+            num[1] = 1;
+        } else {
+            num = depths(v.as_slice(), max);
+            fit(&mut num, max);
+        }
+        given(freq.len(), v.as_slice(), &num, max)
+    }
+
+    spec fn low(a: &[u8], max: usize) -> bool {
+        forall|i: usize| i < a.len() ==> #[trigger] a[i] <= max
+    }
+
+    #[summary("Puts v in order (Shell's way)")]
+    #[effects(pure)]
+    fn sort(v: &mut Vec<u64>) -> ()
+        requires v.len() <= 320,
+        ensures v.len() == old(v).len(),
+    {
+        let n: usize = v.len();
+        let mut gap: usize = 132;
+        while gap > 0
+            invariant n == v.len(), n == old(v).len(), n <= 320, gap <= 132,
+            decreases gap,
+        {
+            for i in gap..n
+                invariant n == v.len(), n == old(v).len(), n <= 320, gap >= 1, gap <= 132,
+            {
+                let x: u64 = v[i];
+                let mut j: usize = i;
+                while j >= gap && v[j - gap] > x
+                    invariant n == v.len(), n == old(v).len(), j <= i, i < n, gap >= 1,
+                    decreases j,
+                {
+                    v[j] = v[j - gap];
+                    j = j - gap;
+                }
+                v[j] = x;
+            }
+            gap = gap * 4 / 9;
+        }
+    }
+
+    #[effects(alloc)]
+    #[uses(low)]
+    fn zeros(n: usize) -> (r: Vec<u8>)
+        requires n <= 320,
+        ensures r.len() == n, low(r.as_slice(), 0),
+    {
+        let mut v: Vec<u8> = Vec::new();
+        for i in 0..n
+            invariant v.len() == i, low(v.as_slice(), 0),
+        {
+            v.push(0);
+        }
+        v
+    }
+}

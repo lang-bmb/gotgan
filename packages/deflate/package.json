@@ -1,9 +1,9 @@
 {
   "name": "deflate",
-  "version": "0.1.0",
-  "summary": "Compressing to deflate data (RFC 1951) in memory with the fixed codes, proved to be read back by the package inflate as what was put in",
+  "version": "0.2.0",
+  "summary": "Compressing to deflate data (RFC 1951) in memory, proved to be read back by the package inflate as what was put in",
   "licence": "MIT",
-  "units": ["deflate_bits", "deflate_codes", "deflate_steps", "deflate"],
+  "units": ["deflate_bits", "deflate_codes", "deflate_steps", "deflate_head", "deflate_tree", "deflate_plan", "deflate"],
   "deps": { "std": [], "packages": { "inflate": { "path": "../inflate" } } },
   "origin": {
     "crate": "miniz_oxide",
