@@ -276,7 +276,7 @@ mod add {
     #[effects(pure)]
     fn holds(v: &[tar_write::Item], name: &str) -> bool {
         for k in 0..v.len() {
-            if same(v[k].name.as_slice(), name.as_bytes()) {
+            if std::bytes::eq(v[k].name.as_slice(), name.as_bytes()) {
                 return true;
             }
         }
@@ -426,21 +426,6 @@ mod add {
         let v: usize = d.member(t, g, name)?;
         let s: usize = d.member(t, v, "sha256")?;
         d.string_value(t, s)
-    }
-
-    #[effects(pure)]
-    fn same(a: &[u8], b: &[u8]) -> bool {
-        if a.len() != b.len() {
-            return false;
-        }
-        for k in 0..a.len()
-            invariant a.len() == b.len(),
-        {
-            if a[k] != b[k] {
-                return false;
-            }
-        }
-        true
     }
 
     #[summary("The package that q takes the place of. An error when what is there is not what an archive gave: gotgan does not take away what someone wrote")]

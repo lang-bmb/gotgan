@@ -464,7 +464,7 @@ mod commands {
             text::put_u64(&mut r, "line", cs[k].line as u64);
             text::put_str(&mut r, "args", joined(cs[k].args.as_slice()).as_str());
             match res {
-                Ok(o) => { if o.status == 0 && text::same(o.stdout.as_slice(), cs[k].expected.as_slice()) { *passed = (*passed).saturating_add(1); } else { *failed = (*failed).saturating_add(1); if o.status >= 0 { text::put_u64(&mut r, "status", o.status as u64); } put_difference(&mut r, &cs[k].expected, &o.stdout); text::put_str(&mut r, "stderr", text::shown(o.stderr.as_slice()).as_str()); text::put_bool(&mut r, "ok", false); text::emit(r.as_str()); } },
+                Ok(o) => { if o.status == 0 && std::bytes::eq(o.stdout.as_slice(), cs[k].expected.as_slice()) { *passed = (*passed).saturating_add(1); } else { *failed = (*failed).saturating_add(1); if o.status >= 0 { text::put_u64(&mut r, "status", o.status as u64); } put_difference(&mut r, &cs[k].expected, &o.stdout); text::put_str(&mut r, "stderr", text::shown(o.stderr.as_slice()).as_str()); text::put_bool(&mut r, "ok", false); text::emit(r.as_str()); } },
                 Err(why) => { *failed = (*failed).saturating_add(1); text::put_str(&mut r, "error", why.as_str()); text::put_bool(&mut r, "ok", false); text::emit(r.as_str()); },
             }
         }

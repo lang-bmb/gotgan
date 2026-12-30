@@ -77,7 +77,7 @@ mod format {
     #[effects(alloc, io, nondet)]
     fn put(path: &str, t: &str) -> Option<bool> {
         match std::fs::read(path) {
-            Ok(b) => { if text::same(b.as_slice(), t.as_bytes()) { return Some(false); } },
+            Ok(b) => { if std::bytes::eq(b.as_slice(), t.as_bytes()) { return Some(false); } },
             Err(e) => { eprint_str("gotgan: fmt: cannot read "); eprint_str(path); eprint_str(": "); eprint_str(e.message.as_str()); eprint_str("\n"); return None; },
         }
         match std::fs::write(path, t.as_bytes()) {

@@ -348,7 +348,7 @@ mod compat {
             invariant k <= nodes.len(),
         {
             if nodes[k].name == m.name {
-                return commands::joined(nodes[k].units.as_slice()) == commands::joined(m.units.as_slice()) && text::same(sources(&nodes[k]).as_slice(), sources(m).as_slice());
+                return commands::joined(nodes[k].units.as_slice()) == commands::joined(m.units.as_slice()) && std::bytes::eq(sources(&nodes[k]).as_slice(), sources(m).as_slice());
             }
         }
         false

@@ -42,10 +42,6 @@ mod text {
         print_str("}\n");
     }
 
-    spec fn equal(a: &[u8], b: &[u8]) -> bool {
-        a.len() == b.len() && (forall|k: usize| k < a.len() ==> #[trigger] a[k] == b[k])
-    }
-
     #[summary("The lower-case hexadecimal digit of d")]
     #[effects(pure)]
     fn hex_digit(d: u8) -> (r: u8)
@@ -150,25 +146,6 @@ mod text {
         let mut r: String = String::from("{\"command\":");
         std::json::push_string(&mut r, c);
         r
-    }
-
-    #[summary("Whether a and b are the same bytes")]
-    #[effects(pure)]
-    #[uses(equal)]
-    fn same(a: &[u8], b: &[u8]) -> (r: bool)
-        ensures r == equal(a, b),
-    {
-        if a.len() != b.len() {
-            return false;
-        }
-        for k in 0..a.len()
-            invariant forall|m: usize| m < k ==> #[trigger] a[m] == b[m],
-        {
-            if a[k] != b[k] {
-                return false;
-            }
-        }
-        true
     }
 
     #[summary("The bytes b in the escape form of the case files: printable ASCII as it is except \\ written \\\\ and | written \\x7c, every other byte \\xHH")]
