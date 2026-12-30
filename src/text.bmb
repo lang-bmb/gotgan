@@ -59,6 +59,20 @@ mod text {
         }
     }
 
+    #[summary("How many line feeds b has")]
+    #[effects(pure)]
+    fn lines(b: &[u8]) -> usize {
+        let mut n: usize = 0;
+        for k in 0..b.len()
+            invariant n <= k,
+        {
+            if b[k] == 10 {
+                n = n + 1;
+            }
+        }
+        n
+    }
+
     #[summary("The bytes from a to b of s as text, empty when they are not UTF-8")]
     #[effects(alloc)]
     fn part(s: &str, a: usize, b: usize) -> String {

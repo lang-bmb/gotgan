@@ -1,0 +1,486 @@
+#[summary("What to delete, keep and insert to make one sequence into another: Myers' algorithm, each step proved to lead from the one to the other")]
+mod similar {
+    #[summary("No sequence is longer than this when it is searched")]
+    const MOST: usize = 1099511627776;
+
+    #[summary("One step: `len` elements from `left` on in the first sequence, from `right` on in the second. Delete goes over elements of the first, Insert over elements of the second, Equal over both")]
+    struct Op { what: What, left: usize, right: usize, len: usize }
+
+    #[summary("A place in the two sequences")]
+    struct Point { left: usize, right: usize }
+
+    #[summary("What a step does with its elements")]
+    enum What { Delete, Equal, Insert }
+
+    #[effects(alloc)]
+    #[uses(follows)]
+    fn add<T: Eq>(a: &[T], b: &[T], v: &mut Vec<Op>, o: Op) -> ()
+        requires leads::<T>(a, b, v.as_slice(), o.left, o.right), holds::<T>(a, b, &o),
+        ensures leads::<T>(a, b, v.as_slice(), left_end(&o), right_end(&o)),
+    {
+        v.push(o);
+    }
+
+    #[effects(alloc)]
+    #[uses(lies)]
+    fn add_line(t: &str, v: &mut Vec<String>, i: usize, j: usize) -> ()
+        requires i <= j, j <= t.len(), t.is_char_boundary(i), t.is_char_boundary(j), joined(v.as_slice(), v.len(), t, i),
+        ensures joined(v.as_slice(), v.len(), t, j),
+    {
+        v.push(String::from(&t[i..j]));
+        proof {
+            joined_keeps(old(v).as_slice(), v.as_slice(), old(v).len(), t, i);
+        }
+    }
+
+    #[summary("How many elements from `i` and `j` on are the same, before `i1` and `j1`")]
+    #[effects(pure)]
+    fn alike<T: Eq>(a: &[T], b: &[T], i: usize, i1: usize, j: usize, j1: usize) -> (r: usize)
+        requires i <= i1, i1 <= a.len(), j <= j1, j1 <= b.len(),
+        ensures i + r <= i1, j + r <= j1, same::<T>(a, b, i, j, r),
+    {
+        let mut n: usize = 0;
+        while n < i1 - i && n < j1 - j && a[i + n] == b[j + n]
+            invariant i + n <= i1, j + n <= j1, same::<T>(a, b, i, j, n),
+            decreases i1 - i - n,
+        {
+            n = n + 1;
+        }
+        n
+    }
+
+    #[summary("How many elements before `i1` and `j1` are the same, from `i` and `j` on")]
+    #[effects(pure)]
+    fn alike_back<T: Eq>(a: &[T], b: &[T], i: usize, i1: usize, j: usize, j1: usize) -> (r: usize)
+        requires i <= i1, i1 <= a.len(), j <= j1, j1 <= b.len(),
+        ensures i + r <= i1, j + r <= j1, same::<T>(a, b, i1 - r, j1 - r, r),
+    {
+        let mut n: usize = 0;
+        while n < i1 - i && n < j1 - j && a[i1 - n - 1] == b[j1 - n - 1]
+            invariant i + n <= i1, j + n <= j1, forall|t: usize| i1 - n <= t && t < i1 ==> #[trigger] a[t] == b[t + j1 - i1],
+            decreases i1 - i - n,
+        {
+            n = n + 1;
+        }
+        n
+    }
+
+    #[summary("The first `k` of `w` are those of `v`")]
+    spec fn begins(v: &[String], w: &[String], k: usize) -> bool {
+        k <= w.len() && (forall|q: usize| q < k ==> #[trigger] w[q] == v[q])
+    }
+
+    #[summary("Adds the steps from `i0`, `j0` to `i1`, `j1`")]
+    #[effects(alloc)]
+    fn conquer<T: Eq>(a: &[T], b: &[T], i0: usize, i1: usize, j0: usize, j1: usize, v: &mut Vec<Op>, f: &mut Vec<usize>, g: &mut Vec<usize>) -> ()
+        requires i0 <= i1, i1 <= a.len(), j0 <= j1, j1 <= b.len(), a.len() <= MOST, b.len() <= MOST, small(f.as_slice()), small(g.as_slice()), f.len() == g.len(), i1 - i0 + (j1 - j0) + 3 <= f.len(), f.len() <= 4 * MOST, leads::<T>(a, b, v.as_slice(), i0, j0),
+        ensures f.len() == old(f).len(), g.len() == old(g).len(), small(f.as_slice()), small(g.as_slice()), leads::<T>(a, b, v.as_slice(), i1, j1),
+        decreases i1 - i0 + (j1 - j0),
+    {
+        let p: usize = alike::<T>(a, b, i0, i1, j0, j1);
+        if p > 0 {
+            add::<T>(a, b, v, Op { what: What::Equal, left: i0, right: j0, len: p });
+        }
+        let i: usize = i0 + p;
+        let j: usize = j0 + p;
+        let q: usize = alike_back::<T>(a, b, i, i1, j, j1);
+        let ie: usize = i1 - q;
+        let je: usize = j1 - q;
+        if i < ie && j < je {
+            match middle::<T>(a, b, i, ie, j, je, f, g) {
+                None => { replace::<T>(a, b, i, ie, j, je, v); },
+                Some(m) => { if m.left == i && m.right == j || m.left == ie && m.right == je { replace::<T>(a, b, i, ie, j, je, v); } else { conquer::<T>(a, b, i, m.left, j, m.right, v, f, g); conquer::<T>(a, b, m.left, ie, m.right, je, v, f, g); } },
+            }
+        } else {
+            replace::<T>(a, b, i, ie, j, je, v);
+        }
+        if q > 0 {
+            add::<T>(a, b, v, Op { what: What::Equal, left: ie, right: je, len: q });
+        }
+    }
+
+    #[summary("The steps that make `a` into `b`, by Myers' algorithm: `similar::algorithms::myers::diff`. They are proved to lead from the start to the end of both; that they are the fewest is not proved")]
+    #[effects(alloc)]
+    fn diff<T: Eq>(a: &[T], b: &[T]) -> (r: Vec<Op>)
+        ensures leads::<T>(a, b, r.as_slice(), a.len(), b.len()),
+    {
+        let mut v: Vec<Op> = Vec::new();
+        if a.len() > MOST || b.len() > MOST {
+            replace::<T>(a, b, 0, a.len(), 0, b.len(), &mut v);
+            return v;
+        }
+        let mut f: Vec<usize> = Vec::new();
+        f.resize(a.len() + b.len() + 5, 0);
+        let mut g: Vec<usize> = Vec::new();
+        g.resize(a.len() + b.len() + 5, 0);
+        conquer::<T>(a, b, 0, a.len(), 0, b.len(), &mut v, &mut f, &mut g);
+        v
+    }
+
+    #[summary("Keeps the `run` elements before `i` and `j`")]
+    #[effects(alloc)]
+    fn equal<T: Eq>(a: &[T], b: &[T], i: usize, j: usize, run: usize, v: &mut Vec<Op>) -> ()
+        requires i <= a.len(), j <= b.len(), run <= i, run <= j, same::<T>(a, b, i - run, j - run, run), leads::<T>(a, b, v.as_slice(), i - run, j - run),
+        ensures leads::<T>(a, b, v.as_slice(), i, j),
+    {
+        if run > 0 {
+            add::<T>(a, b, v, Op { what: What::Equal, left: i - run, right: j - run, len: run });
+        }
+    }
+
+    #[summary("Step `k` begins where the one before it ends; the first begins at the start")]
+    spec fn follows(v: &[Op], k: usize) -> bool {
+        if k == 0 {
+            v[0].left == 0 && v[0].right == 0
+        } else {
+            v[k].left == left_end(&v[k - 1]) && v[k].right == right_end(&v[k - 1])
+        }
+    }
+
+    #[summary("The same way with less to say: runs of equal elements that touch are one, and what lies between two runs is one deletion and then one insertion. `similar::algorithms::Replace`")]
+    #[effects(alloc)]
+    fn gather<T: Eq>(a: &[T], b: &[T], v: &[Op]) -> (r: Vec<Op>)
+        requires leads::<T>(a, b, v, a.len(), b.len()),
+        ensures leads::<T>(a, b, r.as_slice(), a.len(), b.len()),
+    {
+        let mut out: Vec<Op> = Vec::new();
+        let mut i: usize = 0;
+        let mut j: usize = 0;
+        let mut run: usize = 0;
+        for k in 0..v.len()
+            invariant leads::<T>(a, b, v, a.len(), b.len()), run <= i, run <= j, leads::<T>(a, b, out.as_slice(), i - run, j - run), same::<T>(a, b, i - run, j - run, run), i <= a.len(), j <= b.len(), if k == 0 { i == 0 && j == 0 } else { i <= left_end(&v[k - 1]) && j <= right_end(&v[k - 1]) },
+        {
+            proof {
+                assert(follows(v, k));
+                assert(holds::<T>(a, b, &v[k]));
+            }
+            match v[k].what {
+                What::Delete => {},
+                What::Equal => { if i < v[k].left || j < v[k].right { equal::<T>(a, b, i, j, run, &mut out); replace::<T>(a, b, i, v[k].left, j, v[k].right, &mut out); run = 0; } run = run + v[k].len; i = v[k].left + v[k].len; j = v[k].right + v[k].len; },
+                What::Insert => {},
+            }
+        }
+        equal::<T>(a, b, i, j, run, &mut out);
+        replace::<T>(a, b, i, a.len(), j, b.len(), &mut out);
+        out
+    }
+
+    #[summary("The step stays in the sequences, goes over at least one element, and what it calls equal is")]
+    spec fn holds<T: Eq>(a: &[T], b: &[T], o: &Op) -> bool {
+        0 < o.len && left_end(o) <= a.len() && right_end(o) <= b.len() && (match o.what { What::Delete => true, What::Equal => same::<T>(a, b, o.left, o.right, o.len), What::Insert => true, })
+    }
+
+    #[summary("One hunk: its ranges, then its lines")]
+    #[effects(alloc)]
+    #[uses(left_end, right_end)]
+    fn hunk(out: &mut String, a: &[String], b: &[String], v: &[Op]) -> ()
+        requires within(v, a.len(), b.len()),
+    {
+        if v.len() == 0 {
+            return;
+        }
+        let z: usize = v.len() - 1;
+        let mut i1: usize = v[z].left;
+        let mut j1: usize = v[z].right;
+        match v[z].what {
+            What::Delete => { i1 = i1 + v[z].len; },
+            What::Equal => { i1 = i1 + v[z].len; j1 = j1 + v[z].len; },
+            What::Insert => { j1 = j1 + v[z].len; },
+        }
+        out.push_str("@@ -");
+        range(out, v[0].left, i1);
+        out.push_str(" +");
+        range(out, v[0].right, j1);
+        out.push_str(" @@\n");
+        for k in 0..v.len()
+            invariant within(v, a.len(), b.len()),
+        {
+            for q in 0..v[k].len
+                invariant k < v.len(), inside(&v[k], a.len(), b.len()),
+            {
+                match v[k].what {
+                    What::Delete => mark(out, '-', a[v[k].left + q].as_str()),
+                    What::Equal => mark(out, ' ', a[v[k].left + q].as_str()),
+                    What::Insert => mark(out, '+', b[v[k].right + q].as_str()),
+                }
+            }
+        }
+    }
+
+    #[summary("The step ends in the `n` elements of the first and the `m` of the second")]
+    spec fn inside(o: &Op, n: usize, m: usize) -> bool {
+        o.left <= n && o.right <= m && left_end(o) <= n && right_end(o) <= m
+    }
+
+    #[summary("The first `k` of `v`, one after another, are the first `i` bytes of `t`")]
+    spec fn joined(v: &[String], k: usize, t: &str, i: usize) -> bool
+        decreases k,
+    {
+        if k == 0 {
+            i == 0
+        } else {
+            k <= v.len() && v[k - 1].len() <= i && lies(t, i - v[k - 1].len(), v[k - 1].as_str()) && joined(v, k - 1, t, i - v[k - 1].len())
+        }
+    }
+
+    #[uses(lies)]
+    proof fn joined_keeps(v: &[String], w: &[String], k: usize, t: &str, i: usize)
+        requires joined(v, k, t, i), k <= v.len(), begins(v, w, k),
+        ensures joined(w, k, t, i),
+        decreases k,
+    {
+        if k > 0 {
+            assert(w[k - 1] == v[k - 1]);
+            joined_keeps(v, w, k - 1, t, i - v[k - 1].len());
+        }
+    }
+
+    #[summary("The steps lead from the start of both sequences to `i` in `a` and `j` in `b`, without a gap")]
+    spec fn leads<T: Eq>(a: &[T], b: &[T], v: &[Op], i: usize, j: usize) -> bool {
+        (forall|k: usize| k < v.len() ==> #[trigger] follows(v, k)) && (forall|k: usize| k < v.len() ==> #[trigger] holds::<T>(a, b, &v[k])) && (if v.len() == 0 { i == 0 && j == 0 } else { i == left_end(&v[v.len() - 1]) && j == right_end(&v[v.len() - 1]) })
+    }
+
+    #[summary("Where a step ends in the first sequence")]
+    spec fn left_end(o: &Op) -> usize {
+        match o.what {
+            What::Delete => o.left + o.len,
+            What::Equal => o.left + o.len,
+            What::Insert => o.left,
+        }
+    }
+
+    #[summary("`x` is what lies in `t` from `i` on")]
+    spec fn lies(t: &str, i: usize, x: &str) -> bool {
+        i + x.len() <= t.len() && (forall|q: usize| q < x.len() ==> #[trigger] x.as_bytes()[q] == t.as_bytes()[i + q])
+    }
+
+    #[summary("The lines of `t`, each with the line feed, the carriage return or both that end it. One after another they are `t`")]
+    #[effects(alloc)]
+    fn lines(t: &str) -> (r: Vec<String>)
+        ensures joined(r.as_slice(), r.len(), t, t.len()),
+    {
+        let mut v: Vec<String> = Vec::new();
+        let mut i: usize = 0;
+        for k in 0..t.len()
+            invariant i <= k, t.is_char_boundary(i), joined(v.as_slice(), v.len(), t, i),
+        {
+            let c: u8 = t.as_bytes()[k];
+            if (c == 10 || c == 13 && (k + 1 == t.len() || t.as_bytes()[k + 1] != 10)) && t.is_char_boundary(k + 1) {
+                add_line(t, &mut v, i, k + 1);
+                i = k + 1;
+            }
+        }
+        if i < t.len() {
+            add_line(t, &mut v, i, t.len());
+        }
+        v
+    }
+
+    #[summary("A line, marked with `c`")]
+    #[effects(alloc)]
+    fn mark(out: &mut String, c: char, x: &str) -> () {
+        out.push(c);
+        out.push_str(x);
+        if x.len() == 0 || x.as_bytes()[x.len() - 1] != 10 && x.as_bytes()[x.len() - 1] != 13 {
+            out.push_str("\n\\ No newline at end of file\n");
+        }
+    }
+
+    #[summary("A point on a shortest way from `i0`, `j0` to `i1`, `j1`: where the searches from both ends meet. That the way is a shortest one is not proved, only that the point lies between; none when it does not")]
+    #[effects(pure)]
+    fn middle<T: Eq>(a: &[T], b: &[T], i0: usize, i1: usize, j0: usize, j1: usize, f: &mut Vec<usize>, g: &mut Vec<usize>) -> (r: Option<Point>)
+        requires i0 <= i1, i1 <= a.len(), j0 <= j1, j1 <= b.len(), a.len() <= MOST, b.len() <= MOST, small(f.as_slice()), small(g.as_slice()), f.len() == g.len(), i1 - i0 + (j1 - j0) + 3 <= f.len(), f.len() <= 4 * MOST,
+        ensures f.len() == old(f).len(), g.len() == old(g).len(), small(f.as_slice()), small(g.as_slice()), match r { None => true, Some(p) => i0 <= p.left && p.left <= i1 && j0 <= p.right && p.right <= j1, },
+    {
+        let n: usize = i1 - i0;
+        let m: usize = j1 - j0;
+        let most: usize = (n + m + 1) / 2 + 1;
+        let mid: usize = f.len() / 2;
+        let delta: i64 = n as i64 - m as i64;
+        let odd: bool = delta % 2 != 0;
+        if most > mid || mid + most >= f.len() {
+            return None;
+        }
+        put(f, mid + 1, 0);
+        put(g, mid + 1, 0);
+        for d in 0..most
+            invariant n == i1 - i0, m == j1 - j0, i0 <= i1, i1 <= a.len(), j0 <= j1, j1 <= b.len(), a.len() <= MOST, b.len() <= MOST, small(f.as_slice()), small(g.as_slice()), f.len() == old(f).len(), g.len() == old(g).len(), f.len() == g.len(), most <= mid, mid + most < f.len(), f.len() <= 4 * MOST, 0 - MOST <= delta, delta <= MOST,
+        {
+            let mut s: usize = 0;
+            while s <= d
+                invariant d < most, n == i1 - i0, m == j1 - j0, i0 <= i1, i1 <= a.len(), j0 <= j1, j1 <= b.len(), a.len() <= MOST, b.len() <= MOST, small(f.as_slice()), small(g.as_slice()), f.len() == old(f).len(), g.len() == old(g).len(), f.len() == g.len(), most <= mid, mid + most < f.len(), f.len() <= 4 * MOST, 0 - MOST <= delta, delta <= MOST, s <= d + 1,
+                decreases d + 1 - s,
+            {
+                let c: usize = mid + d - 2 * s;
+                let k: i64 = d as i64 - 2 * s as i64;
+                let x0: usize = start(f.as_slice(), c, s == d, s == 0);
+                let y0: i64 = x0 as i64 - k;
+                let mut x: usize = x0;
+                if x0 < n && 0 <= y0 && y0 < m as i64 {
+                    x = x0 + alike::<T>(a, b, i0 + x0, i1, j0 + y0 as usize, j1);
+                }
+                if x > MOST {
+                    return None;
+                }
+                put(f, c, x);
+                let e: i64 = delta - k;
+                if odd && 0 - d as i64 < e && e < d as i64 {
+                    if x + g[(mid as i64 + e) as usize] >= n {
+                        if x0 <= n && 0 <= y0 && y0 <= m as i64 {
+                            return Some(Point { left: i0 + x0, right: j0 + y0 as usize });
+                        }
+                        return None;
+                    }
+                }
+                s = s + 1;
+            }
+            s = 0;
+            while s <= d
+                invariant d < most, n == i1 - i0, m == j1 - j0, i0 <= i1, i1 <= a.len(), j0 <= j1, j1 <= b.len(), a.len() <= MOST, b.len() <= MOST, small(f.as_slice()), small(g.as_slice()), f.len() == old(f).len(), g.len() == old(g).len(), f.len() == g.len(), most <= mid, mid + most < f.len(), f.len() <= 4 * MOST, 0 - MOST <= delta, delta <= MOST, s <= d + 1,
+                decreases d + 1 - s,
+            {
+                let c: usize = mid + d - 2 * s;
+                let k: i64 = d as i64 - 2 * s as i64;
+                let x0: usize = start(g.as_slice(), c, s == d, s == 0);
+                let y0: i64 = x0 as i64 - k;
+                let mut up: usize = 0;
+                if x0 < n && 0 <= y0 && y0 < m as i64 {
+                    up = alike_back::<T>(a, b, i0, i1 - x0, j0, j1 - y0 as usize);
+                }
+                let x: usize = x0 + up;
+                let y: i64 = y0 + up as i64;
+                if x > MOST {
+                    return None;
+                }
+                put(g, c, x);
+                let e: i64 = delta - k;
+                if !odd && 0 - d as i64 <= e && e <= d as i64 {
+                    if x + f[(mid as i64 + e) as usize] >= n {
+                        if x <= n && 0 <= y && y <= m as i64 {
+                            return Some(Point { left: i1 - x, right: j1 - y as usize });
+                        }
+                        return None;
+                    }
+                }
+                s = s + 1;
+            }
+        }
+        None
+    }
+
+    #[effects(pure)]
+    fn put(v: &mut Vec<usize>, c: usize, x: usize) -> ()
+        requires small(v.as_slice()), c < v.len(), x <= MOST,
+        ensures small(v.as_slice()), v.len() == old(v).len(),
+    {
+        v[c] = x;
+    }
+
+    #[effects(alloc)]
+    fn put_op(v: &mut Vec<Op>, o: Op, n: usize, m: usize) -> ()
+        requires within(v.as_slice(), n, m), inside(&o, n, m),
+        ensures within(v.as_slice(), n, m),
+    {
+        v.push(o);
+    }
+
+    #[summary("A range of lines as a hunk names it: counted from one, its length unless that is one; an empty one is named by the line before it")]
+    #[effects(alloc)]
+    fn range(out: &mut String, i: usize, j: usize) -> () {
+        let n: usize = j.saturating_sub(i);
+        std::num::push_u64(out, if n == 0 { i as u64 } else { (i as u64).saturating_add(1) });
+        if n != 1 {
+            out.push(',');
+            std::num::push_u64(out, n as u64);
+        }
+    }
+
+    #[summary("Deletes what is left of the first and inserts what is left of the second")]
+    #[effects(alloc)]
+    fn replace<T: Eq>(a: &[T], b: &[T], i: usize, i1: usize, j: usize, j1: usize, v: &mut Vec<Op>) -> ()
+        requires i <= i1, i1 <= a.len(), j <= j1, j1 <= b.len(), leads::<T>(a, b, v.as_slice(), i, j),
+        ensures leads::<T>(a, b, v.as_slice(), i1, j1),
+    {
+        if i < i1 {
+            add::<T>(a, b, v, Op { what: What::Delete, left: i, right: j, len: i1 - i });
+        }
+        if j < j1 {
+            add::<T>(a, b, v, Op { what: What::Insert, left: i1, right: j, len: j1 - j });
+        }
+    }
+
+    #[summary("Where a step ends in the second sequence")]
+    spec fn right_end(o: &Op) -> usize {
+        match o.what {
+            What::Delete => o.right,
+            What::Equal => o.right + o.len,
+            What::Insert => o.right + o.len,
+        }
+    }
+
+    #[summary("The `n` elements from `i` on in `a` are those from `j` on in `b`")]
+    spec fn same<T: Eq>(a: &[T], b: &[T], i: usize, j: usize, n: usize) -> bool {
+        forall|t: usize| i <= t && t < i + n ==> #[trigger] a[t] == b[t + j - i]
+    }
+
+    #[summary("Every entry is small enough to calculate with")]
+    spec fn small(v: &[usize]) -> bool {
+        forall|k: usize| k < v.len() ==> #[trigger] v[k] <= MOST
+    }
+
+    #[summary("How far the search gets on the diagonal whose entry is `c`, before its run of equal elements: from the better of its two neighbours")]
+    #[effects(pure)]
+    fn start(v: &[usize], c: usize, low: bool, high: bool) -> (r: usize)
+        requires small(v), c + 1 < v.len(), low || 0 < c,
+        ensures r <= MOST + 1,
+    {
+        if low || !high && v[c - 1] < v[c + 1] {
+            v[c + 1]
+        } else {
+            v[c - 1] + 1
+        }
+    }
+
+    #[summary("The unified form of the steps `v` between the lines `a` and `b`, each change with up to `radius` equal lines around it: `similar::udiff`, without the names of the files. Empty when there is no change")]
+    #[effects(alloc)]
+    #[uses(left_end, right_end)]
+    fn unified(a: &[String], b: &[String], v: &[Op], radius: usize) -> String
+        requires leads::<String>(a, b, v, a.len(), b.len()),
+    {
+        let mut out: String = String::new();
+        let mut group: Vec<Op> = Vec::new();
+        let mut changed: bool = false;
+        for k in 0..v.len()
+            invariant leads::<String>(a, b, v, a.len(), b.len()), within(group.as_slice(), a.len(), b.len()),
+        {
+            proof {
+                assert(holds::<String>(a, b, &v[k]));
+            }
+            let o: Op = v[k];
+            match o.what {
+                What::Delete => { changed = true; put_op(&mut group, o, a.len(), b.len()); },
+                What::Equal => { let mut skip: usize = 0; if k == 0 { skip = o.len.saturating_sub(radius); } let mut len: usize = o.len - skip; if k + 1 == v.len() { len = len - len.saturating_sub(radius); } if len > radius && len - radius > radius { put_op(&mut group, Op { what: What::Equal, left: o.left + skip, right: o.right + skip, len: radius }, a.len(), b.len()); hunk(&mut out, a, b, group.as_slice()); group = Vec::new(); changed = false; skip = skip + (len - radius); len = radius; } put_op(&mut group, Op { what: What::Equal, left: o.left + skip, right: o.right + skip, len: len }, a.len(), b.len()); },
+                What::Insert => { changed = true; put_op(&mut group, o, a.len(), b.len()); },
+            }
+        }
+        if changed {
+            hunk(&mut out, a, b, group.as_slice());
+        }
+        out
+    }
+
+    #[summary("The unified form of what makes the text `a` into the text `b`, line by line")]
+    #[effects(alloc)]
+    fn unified_diff(a: &str, b: &str, radius: usize) -> String {
+        let x: Vec<String> = lines(a);
+        let y: Vec<String> = lines(b);
+        let v: Vec<Op> = diff::<String>(x.as_slice(), y.as_slice());
+        let w: Vec<Op> = gather::<String>(x.as_slice(), y.as_slice(), v.as_slice());
+        unified(x.as_slice(), y.as_slice(), w.as_slice(), radius)
+    }
+
+    #[summary("No step goes beyond `n` elements of the first or `m` of the second")]
+    spec fn within(v: &[Op], n: usize, m: usize) -> bool {
+        forall|k: usize| k < v.len() ==> #[trigger] inside(&v[k], n, m)
+    }
+}

@@ -1,4 +1,4 @@
-#[summary("Test driver of the package wrong_output: writes how many bytes of standard input are the letter a")]
+#[summary("Test driver of the package wrong_output: writes how many bytes of standard input are the letter a, or with an argument the bytes, one a line")]
 mod driver {
     #[effects(alloc, io, nondet)]
     fn main() -> () {
@@ -6,6 +6,18 @@ mod driver {
         match std::io::read_to_end(&mut input) {
             Ok(n) => {},
             Err(e) => { eprint_str("driver: cannot read standard input\n"); std::process::exit(2); },
+        }
+        if std::env::args().len() > 1 {
+            let mut out: Vec<u8> = Vec::new();
+            for k in 0..input.len() {
+                out.push(input[k]);
+                out.push(b'\n');
+            }
+            match String::from_utf8(out) {
+                Ok(t) => { print_str(t.as_str()); },
+                Err(bad) => {},
+            }
+            return;
         }
         let n: usize = wrong_output::count(input.as_slice(), b'a');
         print_u64(n as u64);

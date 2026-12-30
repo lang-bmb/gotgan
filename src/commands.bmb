@@ -374,6 +374,19 @@ mod commands {
         tool::eprint_bytes(o.stderr.as_slice());
     }
 
+    #[summary("Puts what a case expected and what it got into the row: the lines that differ, in the unified form, when both are UTF-8 and one of them has more than one line feed; else both, whole")]
+    #[effects(alloc)]
+    fn put_difference(r: &mut String, expected: &Vec<u8>, got: &Vec<u8>) -> () {
+        if text::lines(expected.as_slice()) > 1 || text::lines(got.as_slice()) > 1 {
+            match String::from_utf8(expected.clone()) {
+                Ok(a) => match String::from_utf8(got.clone()) { Ok(b) => { text::put_str(r, "diff", similar::unified_diff(a.as_str(), b.as_str(), 3).as_str()); return; }, Err(e) => {}, },
+                Err(e) => {},
+            }
+        }
+        text::put_str(r, "expected", text::shown(expected.as_slice()).as_str());
+        text::put_str(r, "got", text::shown(got.as_slice()).as_str());
+    }
+
     #[summary("Adds to the row r how far the contracts of the package's own functions go: how many fix what the function gives back (result_fixed), how many are not shown to (result_open), and which functions have no ensures (no_ensures). It asks bmb lint; nothing is added when the compiler does not say. The verdict does not depend on it")]
     #[effects(alloc, io, nondet)]
     fn put_widths(r: &mut String, nodes: &[resolve::Node], files: &[String]) -> () {
@@ -451,7 +464,7 @@ mod commands {
             text::put_u64(&mut r, "line", cs[k].line as u64);
             text::put_str(&mut r, "args", joined(cs[k].args.as_slice()).as_str());
             match res {
-                Ok(o) => { if o.status == 0 && text::same(o.stdout.as_slice(), cs[k].expected.as_slice()) { *passed = (*passed).saturating_add(1); } else { *failed = (*failed).saturating_add(1); if o.status >= 0 { text::put_u64(&mut r, "status", o.status as u64); } text::put_str(&mut r, "expected", text::shown(cs[k].expected.as_slice()).as_str()); text::put_str(&mut r, "got", text::shown(o.stdout.as_slice()).as_str()); text::put_str(&mut r, "stderr", text::shown(o.stderr.as_slice()).as_str()); text::put_bool(&mut r, "ok", false); text::emit(r.as_str()); } },
+                Ok(o) => { if o.status == 0 && text::same(o.stdout.as_slice(), cs[k].expected.as_slice()) { *passed = (*passed).saturating_add(1); } else { *failed = (*failed).saturating_add(1); if o.status >= 0 { text::put_u64(&mut r, "status", o.status as u64); } put_difference(&mut r, &cs[k].expected, &o.stdout); text::put_str(&mut r, "stderr", text::shown(o.stderr.as_slice()).as_str()); text::put_bool(&mut r, "ok", false); text::emit(r.as_str()); } },
                 Err(why) => { *failed = (*failed).saturating_add(1); text::put_str(&mut r, "error", why.as_str()); text::put_bool(&mut r, "ok", false); text::emit(r.as_str()); },
             }
         }

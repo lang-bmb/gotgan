@@ -1,0 +1,18 @@
+{
+  "name": "similar",
+  "version": "0.1.0",
+  "summary": "The steps that make one sequence into another (Myers' algorithm), proved to lead from the one to the other, and the unified form of what differs between two texts",
+  "licence": "MIT",
+  "units": ["similar"],
+  "deps": { "std": ["num"], "packages": {} },
+  "origin": {
+    "crate": "similar",
+    "version": "2.7.0",
+    "repository": "https://github.com/mitsuhiko/similar",
+    "commit": "28c146b628119065e9a4dae569eaa570a4632c17",
+    "licence": "Apache-2.0"
+  },
+  "tests": [
+    { "units": ["driver"], "cases": ["reference.txt"], "format": "args|stdin|stdout" }
+  ]
+}

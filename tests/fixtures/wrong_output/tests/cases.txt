@@ -1,3 +1,4 @@
-# The second case expects a wrong count: gotgan test must fail with exit code 1.
+# The second case expects a wrong count and the third a wrong line: gotgan test must fail with exit code 1.
 |banana|3\n
 |banana|4\n
+each|banana|b\na\nm\na\nn\na\n
