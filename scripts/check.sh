@@ -47,7 +47,13 @@
 #      back as the package's files; an archive that exists, a file that is
 #      missing and a name that is too long are refused (2). `include` adds the
 #      files its patterns match and no hidden one; a pattern that cannot be
-#      read or matches nothing is refused (2).
+#      read or matches nothing is refused (2);
+#  12. `gotgan add` on archives of this repository's packages: each lands in
+#      packages/ as tar reads it, and package.json is the old one with the
+#      dependencies and the sha256 of the tar data. A package whose own
+#      dependency is not there yet, one that is there already, an executable
+#      and an archive that is not named as its package says are refused (2),
+#      and nothing is written.
 # It runs on copies of this repository's files, so that every cache starts
 # empty; gotgan itself is proved with --no-cache.
 # Every line gotgan writes on standard output must be a JSON object. The
@@ -450,6 +456,60 @@ expect 2 'a \*\* is not a whole component' --package "$work/more" pack "$work/no
 including '["[a-"]'
 expect 2 'a \[ has no \]' --package "$work/more" check
 expect 2 'usage' pack
+
+# 12. Taking a package from an archive.
+for n in inflate deflate gzip tar; do
+    expect 0 '"command":"pack"' --package "$root/packages/$n" pack "$work/$n.pkg"
+done
+adding() {
+    rm -rf "$work/taker"
+    cp -r "$fixtures/hex" "$work/taker"
+}
+adding
+cp "$work/taker/package.json" "$work/before.json"
+expect 2 'add it first' --package "$work/taker" add "$work/gzip.pkg"
+if [ -e "$work/taker/packages" ] || ! cmp "$work/before.json" "$work/taker/package.json" >&2; then
+    echo "FAIL gotgan add: something was written by an add that was refused" >&2
+    failed=1
+fi
+for n in tar inflate deflate gzip; do
+    expect 0 '"command":"add"' --package "$work/taker" add "$work/$n.pkg"
+    if ! grep -q "\"sha256\":\"$(zcat "$work/$n.pkg" | sha256sum | cut -d' ' -f1)\"" "$work/out"; then
+        echo "FAIL gotgan add $n: not the sha256 of the tar data" >&2
+        failed=1
+    fi
+    mkdir -p "$work/$n.want"
+    tar -xzf "$work/$n.pkg" -C "$work/$n.want" --strip-components=1
+    if ! diff -r "$work/$n.want" "$work/taker/packages/$n" >&2; then
+        echo "FAIL gotgan add $n: not the files of the archive" >&2
+        failed=1
+    fi
+done
+if ! python3 - "$work/before.json" "$work/taker/package.json" <<'P'
+import json, sys
+a, b = (json.load(open(p)) for p in sys.argv[1:])
+got = b["deps"].pop("packages")
+sys.exit(not (a == b and list(got) == ["deflate", "gzip", "inflate", "tar"]
+              and all(v["path"] == "packages/" + k and len(v["sha256"]) == 64 for k, v in got.items())))
+P
+then
+    echo "FAIL gotgan add: package.json is not the old one with the four dependencies" >&2
+    failed=1
+fi
+cp -r "$work/taker" "$work/sums"
+sed -i 's/"sha256": "[0-9a-f]/"sha256": "X/' "$work/sums/package.json"
+expect 2 'is not 64 lower-case hexadecimal digits' --package "$work/sums" check
+expect 2 'depends on `tar` already' --package "$work/taker" add "$work/tar.pkg"
+adding
+mkdir -p "$work/taker/packages/tar"
+expect 2 'packages/tar exists already' --package "$work/taker" add "$work/tar.pkg"
+adding
+mkdir "$work/odd"
+cp -r "$root/packages/tar" "$work/odd/tar-9.9.9"
+tar -czf "$work/odd.pkg" -C "$work/odd" tar-9.9.9
+expect 2 'it is not a package' --package "$work/taker" add "$work/odd.pkg"
+expect 2 'has an executable' --package "$work/taker" add "$work/copy.crate"
+expect 2 'usage' --package "$work/taker" add
 
 if [ $failed -eq 0 ]; then
     echo "check: ok"

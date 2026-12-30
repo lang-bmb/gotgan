@@ -64,6 +64,7 @@ gotgan [--package DIR] check | fmt | [--no-cache] verify | [--no-cache] test | [
 gotgan compat OLD NEW
 gotgan [--package DIR] pack ARCHIVE
 gotgan unpack ARCHIVE DIR
+gotgan [--package DIR] add ARCHIVE
 ```
 
 The package is the directory `DIR` (default: the current directory). Every command first reads the closure of the package's dependencies (see Dependencies) and passes the compiler the files of the package and of every package in the closure. The compiler is the value of `BMB`, or `bmb` on `PATH`. Results are JSON objects, one per line, on standard output: the compiler's diagnostic rows as the compiler writes them, then one row for the command (`{"command":..,"package":..,..,"ok":..}`). Human-readable messages go to standard error. When a diagnostic names an unknown `A::..` and `A` is a unit of no package of the closure, gotgan adds that a call to another package needs it in `deps.packages`. Exit codes: 0 the package passes, 1 it fails, 2 a usage error, a declaration (the package's or a dependency's) that cannot be read or is not valid, a closure that is not usable (below), or a case file that cannot be read or is not in its format.
@@ -82,6 +83,7 @@ The package is the directory `DIR` (default: the current directory). Every comma
 - `gotgan compat OLD NEW`: whether the edition of a library in the directory `NEW` may replace the one in `OLD` for every package that depends on it (see Editions).
 - `gotgan pack ARCHIVE`: writes the package into the new file `ARCHIVE`, a gzip-compressed tar archive whose names begin with `NAME-VERSION/`. It holds `package.json`, the files at the top named `ORIGIN.md`, `README.md`, `CHANGELOG.md` or `LICENSE...`, the units, the units and case files of the tests, and the files the patterns of `include` match; not the packages it depends on. The data is stored, not compressed. The same files always give the same bytes, and the row states their `sha256`. That reading the archive gives these files back is proved. A name over 100 bytes is refused.
 - `gotgan unpack ARCHIVE DIR`: writes the files of a gzip-compressed tar archive (a `.crate` or `.tar.gz` file) into the new directory `DIR`. The whole archive is read and judged before anything is written. It is refused (exit code 2) when its checksums or its form are wrong, when something follows it, when it holds more than 512 MiB, when it holds anything but files and directories (so no links), or when a name in it is absolute, has a component `..` or is not UTF-8. That every name written stays below `DIR` is proved. No file is written over, and `DIR` must not exist. Permissions and times are not kept. When writing itself fails, what was written stays there.
+- `gotgan add ARCHIVE`: takes the package in an archive that `gotgan pack` made into `packages/NAME` and names it in `deps.packages` of `package.json`, with the edition `MAJOR.MINOR` and, as `sha256`, the SHA-256 of the archive's tar data. That member says which data the directory was made from; no command compares the two yet. The rest of `package.json` keeps its bytes. The whole archive is read and judged as `unpack` does, and nothing is written (exit code 2) when its names are not below `NAME-VERSION/` as its `package.json` says, when the package has an executable, when the package is a dependency or `packages/NAME` exists already, or when a package that it depends on is not in `packages/` in an edition that it takes: the message names that one, to be added first. When writing itself fails, what was written stays there.
 
 ### Editions
 
@@ -124,6 +126,8 @@ A package calls another package's functions by their unit paths (`hex::encode(..
     }
   },
 ```
+
+A dependency has a `path`, optionally a `version` (a requirement as Cargo writes them) and optionally a `sha256` (64 lower-case hexadecimal digits, written by `gotgan add`).
 
 No compiler support is involved: gotgan reads the declaration at each path, follows the dependencies of the dependencies (the closure), and passes the compiler the unit files of every package of the closure together with the package's own (never their test units). All the units of a dependency are visible to the caller. gotgan refuses (exit code 2), saying which package and why:
 

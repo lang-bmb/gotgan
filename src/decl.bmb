@@ -296,6 +296,18 @@ mod decl {
         s == "base64" || s == "bytes" || s == "collections" || s == "crc32" || s == "intern" || s == "json" || s == "num" || s == "sha256" || s == "slice" || s == "str" || s == "utf8"
     }
 
+    #[summary("Whether s is 64 lower-case hexadecimal digits")]
+    #[effects(pure)]
+    fn is_sum(s: &str) -> bool {
+        for k in 0..s.len() {
+            let c: u8 = s.as_bytes()[k];
+            if !(48 <= c && c <= 57 || 97 <= c && c <= 102) {
+                return false;
+            }
+        }
+        s.len() == 64
+    }
+
     #[summary("Whether s can name a unit: a name that is not a reserved word of the language or std")]
     #[effects(pure)]
     #[uses(reserved, unit_name)]
@@ -460,8 +472,8 @@ mod decl {
             for m in 0..inner.len()
                 invariant m <= inner.len(),
             {
-                if inner[m] != "path" && inner[m] != "version" {
-                    return Err(text::cat4(what.as_str(), " has the member `", inner[m].as_str(), "` (the members are path and version: no fetching yet)"));
+                if inner[m] != "path" && inner[m] != "version" && inner[m] != "sha256" {
+                    return Err(text::cat4(what.as_str(), " has the member `", inner[m].as_str(), "` (the members are path, version and sha256: no fetching yet)"));
                 }
             }
             let path: String = match d.member(t, v, "path") {
@@ -479,6 +491,10 @@ mod decl {
                 None => String::new(),
                 Some(w) => match d.string_value(t, w) { None => { return Err(text::cat2(what.as_str(), ": `version` is not text")); }, Some(q) => { if !edition::is_readable(q.as_str()) { return Err(text::cat4(what.as_str(), ": the `version` `", q.as_str(), "` is not a version requirement as Cargo writes them (`1.2`, `=1.2.3`, `>=1.2, <2`)")); } q }, },
             };
+            match d.member(t, v, "sha256") {
+                None => {},
+                Some(w) => match d.string_value(t, w) { None => { return Err(text::cat2(what.as_str(), ": `sha256` is not text")); }, Some(sum) => { if !is_sum(sum.as_str()) { return Err(text::cat2(what.as_str(), ": `sha256` is not 64 lower-case hexadecimal digits")); } }, },
+            }
             push_dep(names, paths, wants, ks[k].clone(), path, want);
         }
         Ok(())

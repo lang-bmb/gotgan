@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "summary": "The package manager of BMB: reads a package's declaration and checks, proves, tests and builds the package with the compiler",
   "licence": "MIT",
-  "units": ["cases", "commands", "compat", "decl", "edition", "format", "main", "nearest", "pack", "resolve", "skeleton", "text", "tool", "unpack"],
+  "units": ["add", "cases", "commands", "compat", "decl", "edition", "format", "main", "nearest", "pack", "resolve", "skeleton", "text", "tool", "unpack"],
   "deps": {
     "std": ["bytes", "json", "num", "sha256", "str", "utf8"],
     "packages": {

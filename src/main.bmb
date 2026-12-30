@@ -1,4 +1,4 @@
-#[summary("The command line of gotgan, the package manager of BMB: gotgan [--package DIR] [--no-cache] check | fmt | verify | test | build | new NAME | compat OLD NEW | pack ARCHIVE | unpack ARCHIVE DIR. The package is the directory DIR (default the current directory) with its package.json. Exit codes: 0 the package passes, 1 it fails, 2 a usage error or a declaration that cannot be read")]
+#[summary("The command line of gotgan, the package manager of BMB: gotgan [--package DIR] [--no-cache] check | fmt | verify | test | build | new NAME | compat OLD NEW | pack ARCHIVE | unpack ARCHIVE DIR | add ARCHIVE. The package is the directory DIR (default the current directory) with its package.json. Exit codes: 0 the package passes, 1 it fails, 2 a usage error or a declaration that cannot be read")]
 mod main {
     #[summary("gotgan compat OLD NEW: the editions of one library in the directories was and now, compared by compat::compat; ends with exit code 1 when the new edition may not replace the old one, and 2 when they are not two editions of one library")]
     #[effects(alloc, io, nondet)]
@@ -86,6 +86,16 @@ mod main {
             let made: i32 = pack::pack(dir.as_str(), &load(dir.as_str()), rest[1].as_str());
             if made != 0 {
                 std::process::exit(made);
+            }
+            return;
+        }
+        if command == "add" {
+            if rest.len() != 2 || plain {
+                usage();
+            }
+            let taken: i32 = add::add(dir.as_str(), &load(dir.as_str()), rest[1].as_str());
+            if taken != 0 {
+                std::process::exit(taken);
             }
             return;
         }
@@ -188,7 +198,7 @@ mod main {
     fn usage() -> ()
         ensures false,
     {
-        eprint_str("usage: gotgan [--package DIR] check | fmt | [--no-cache] verify | [--no-cache] test | [--no-cache] build | new NAME | compat OLD NEW | pack ARCHIVE | unpack ARCHIVE DIR\n");
+        eprint_str("usage: gotgan [--package DIR] check | fmt | [--no-cache] verify | [--no-cache] test | [--no-cache] build | new NAME | compat OLD NEW | pack ARCHIVE | unpack ARCHIVE DIR | add ARCHIVE\n");
         std::process::exit(2);
     }
 }

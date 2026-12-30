@@ -6,6 +6,10 @@ mod unpack {
     #[summary("What is written: a directory, or a file with the bytes of the archive from start to end; path is its name below the directory")]
     struct Item { path: String, dir: bool, start: usize, end: usize }
 
+    #[summary("What an archive holds: the tar data, and what is written from it")]
+    #[invariant(sound)]
+    struct Read { data: Vec<u8>, items: Vec<Item> }
+
     #[summary("The directory that the file path is in: what stands before its last /")]
     #[effects(alloc)]
     fn above(path: &str) -> String {
@@ -89,6 +93,42 @@ mod unpack {
         Err(String::from("its last data is cut off"))
     }
 
+    #[summary("Reads the archive and judges everything in it; when it is refused, says why on standard error and gives None")]
+    #[effects(alloc, io, nondet)]
+    #[uses(sound)]
+    fn read(archive: &str) -> Option<Read> {
+        let z: Vec<u8> = match std::fs::read(archive) {
+            Ok(b) => b,
+            Err(e) => { stop(archive, e.message.as_str()); return None; },
+        };
+        if z.len() > MOST {
+            stop(archive, "it is larger than 512 MiB");
+            return None;
+        }
+        let m: gzip::Member = match gzip::member(z.as_slice(), 0, MOST) {
+            Ok(g) => g,
+            Err(f) => { stop(archive, gzip_reason(&f.why).as_str()); return None; },
+        };
+        if m.next != z.len() {
+            stop(archive, "something follows its compressed data");
+            return None;
+        }
+        let v: Vec<Item> = match plan(m.data.as_slice()) {
+            Ok(items) => items,
+            Err(w) => { stop(archive, w.as_str()); return None; },
+        };
+        if m.data.len() > MOST {
+            stop(archive, "it holds more than 512 MiB");
+            return None;
+        }
+        Some(Read { data: m.data, items: v })
+    }
+
+    #[summary("Every item stays below the directory and has its data in the archive, which is no longer than 512 MiB")]
+    spec fn sound(r: &Read) -> bool {
+        all_kept(r.data.as_slice(), r.items.as_slice()) && r.data.len() <= MOST
+    }
+
     #[summary("Says on standard error why gotgan unpack stops at path")]
     #[effects(alloc, io)]
     fn stop(path: &str, why: &str) -> () {
@@ -111,46 +151,31 @@ mod unpack {
 
     #[summary("gotgan unpack ARCHIVE DIR; gives the exit code: 0, or 2 when the archive or the directory is refused or cannot be read or written, after saying why on standard error. The directory must not exist")]
     #[effects(alloc, io, nondet)]
+    #[uses(sound)]
     fn unpack(archive: &str, dir: &str) -> i32 {
         match std::fs::symlink_metadata(dir) {
             Ok(there) => { stop(dir, "it exists already"); return 2; },
             Err(e) => {},
         }
-        let z: Vec<u8> = match std::fs::read(archive) {
-            Ok(b) => b,
-            Err(e) => { stop(archive, e.message.as_str()); return 2; },
+        let a: Read = match read(archive) {
+            None => { return 2; },
+            Some(x) => x,
         };
-        if z.len() > MOST {
-            stop(archive, "it is larger than 512 MiB");
-            return 2;
-        }
-        let m: gzip::Member = match gzip::member(z.as_slice(), 0, MOST) {
-            Ok(g) => g,
-            Err(f) => { stop(archive, gzip_reason(&f.why).as_str()); return 2; },
-        };
-        if m.next != z.len() {
-            stop(archive, "something follows its compressed data");
-            return 2;
-        }
-        let v: Vec<Item> = match plan(m.data.as_slice()) {
-            Ok(items) => items,
-            Err(w) => { stop(archive, w.as_str()); return 2; },
-        };
-        if !write(m.data.as_slice(), v.as_slice(), dir) {
+        if !write(a.data.as_slice(), a.items.as_slice(), dir) {
             return 2;
         }
         let mut files: u64 = 0;
-        for k in 0..v.len()
+        for k in 0..a.items.len()
             invariant files <= k,
         {
-            if !v[k].dir {
+            if !a.items[k].dir {
                 files = files + 1;
             }
         }
         let mut r: String = text::row("unpack");
         text::put_str(&mut r, "path", dir);
         text::put_u64(&mut r, "files", files);
-        text::put_u64(&mut r, "bytes", m.data.len() as u64);
+        text::put_u64(&mut r, "bytes", a.data.len() as u64);
         text::put_bool(&mut r, "ok", true);
         text::emit(r.as_str());
         0
