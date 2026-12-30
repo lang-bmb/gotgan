@@ -29,6 +29,8 @@ The compressed data itself is read by the package [`inflate`](../inflate), as th
 
 `wrap(data)` gives one member whose data is stored, not compressed (RFC 1951 3.2.4): 18 bytes more than the data, and 5 for each 65,535 bytes begun. It is not a port: the origin's level 0 cuts the blocks in its own way.
 
+`gzip_compress::compress(data)` gives one member whose data is compressed by the package [`deflate`](../deflate), or stored as `wrap` does when that is shorter. It is proved that the units `gzip` and `inflate` read it as `data` (`member_of`), and that it is never longer than what `wrap` gives. `tests/compress.txt` holds 84 inputs and their members, made by another program and read back by the origin (`tests/reference/src/bin/compress.rs`).
+
 - **What is written is read back.** `wrap` ensures `wrapped`, the form of the bytes, and the lemma `reads_back` says what follows from it: the specifications that `member` reads by give the data and no other, up to the end, for every limit that the data keeps.
 - `tests/write.txt` holds 111 inputs and members made byte by byte by another program, which the origin reads back (`tests/reference/src/bin/write.rs`). The bytes are the same.
 - Proof cost: 17 definitions, 188 obligations, total rlimit 2,925,303, the largest single query 501,282.
@@ -44,4 +46,4 @@ The compressed data itself is read by the package [`inflate`](../inflate), as th
 
 ## What was left out
 
-Compressing, the fields of the header (name, comment, time, system), and streams.
+Levels of compression, the fields of the header (name, comment, time, system), and streams.

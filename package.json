@@ -8,7 +8,7 @@
     "std": ["bytes", "json", "num", "sha256", "str", "utf8"],
     "packages": {
       "glob": { "path": "packages/glob", "version": "0.2" },
-      "gzip": { "path": "packages/gzip", "version": "0.1" },
+      "gzip": { "path": "packages/gzip", "version": "0.2" },
       "inflate": { "path": "packages/inflate", "version": "0.1" },
       "semver": { "path": "packages/semver", "version": "0.1" },
       "strsim": { "path": "packages/strsim", "version": "0.2" },

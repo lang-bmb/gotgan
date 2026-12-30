@@ -71,6 +71,21 @@ mod gzip_write {
         }
     }
 
+    #[summary("The ten bytes of a header that says nothing")]
+    #[effects(alloc)]
+    #[uses(plain)]
+    fn head() -> (r: Vec<u8>)
+        ensures plain(r.as_slice()), r.len() == 10,
+    {
+        let mut out: Vec<u8> = Vec::new();
+        out.push(31);
+        out.push(139);
+        out.push(8);
+        out.resize(9, 0);
+        out.push(255);
+        out
+    }
+
     #[summary("The bytes of s and t before k are the same")]
     spec fn kept(s: &[u8], t: &[u8], k: usize) -> bool {
         k <= s.len() && k <= t.len() && (forall|j: usize| j < k ==> #[trigger] t[j] == s[j])
@@ -262,12 +277,7 @@ mod gzip_write {
         requires d.len() <= 288230376151711744,
         ensures wrapped(r.as_slice(), d),
     {
-        let mut out: Vec<u8> = Vec::new();
-        out.push(31);
-        out.push(139);
-        out.push(8);
-        out.resize(9, 0);
-        out.push(255);
+        let mut out: Vec<u8> = head();
         let m: usize = if d.len() == 0 {
             1
         } else {

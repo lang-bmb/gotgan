@@ -76,7 +76,7 @@ mod pack {
 
     #[summary("The tar form is read back as the items v, and the gzip form as the tar form")]
     spec fn holds(r: &Packed, v: &[tar_write::Item]) -> bool {
-        tar_write::reads_from(r.t.as_slice(), 0, v, 0) && gzip_write::wrapped(r.z.as_slice(), r.t.as_slice())
+        tar_write::reads_from(r.t.as_slice(), 0, v, 0) && gzip_compress::member_of(r.z.as_slice(), r.t.as_slice())
     }
 
     #[summary("Adds the files of dir whose names in it match the pattern; an error when none does")]
@@ -164,7 +164,7 @@ mod pack {
         if t.len() > unpack::MOST {
             return None;
         }
-        let z: Vec<u8> = gzip_write::wrap(t.as_slice());
+        let z: Vec<u8> = gzip_compress::compress(t.as_slice());
         if z.len() > unpack::MOST {
             return None;
         }

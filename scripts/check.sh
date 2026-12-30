@@ -413,6 +413,10 @@ for d in "$fixtures/hex" "$work/copy"; do
         echo "FAIL gotgan pack $n: not the same archive twice, or not what tar reads" >&2
         failed=1
     fi
+    if [ $(($(stat -c %s "$a") * 10)) -ge $(($(zcat "$a" | wc -c) * 7)) ]; then
+        echo "FAIL gotgan pack $n: the archive is not compressed" >&2
+        failed=1
+    fi
     if diff -r "$work/$n.out"/*/ "$d" | grep -v '^Only in '"$d"; then
         echo "FAIL gotgan pack $n: not the package's files" >&2
         failed=1

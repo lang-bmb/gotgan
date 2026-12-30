@@ -1,0 +1,255 @@
+#[summary("Writing a byte string bit by bit, the lowest bit of a byte first (RFC 1951 3.1.1), as inflate_bits reads it")]
+mod deflate_bits {
+    #[summary("The first j bytes of t are those of s")]
+    spec fn begins(s: &[u8], t: &[u8], j: usize) -> bool {
+        j <= s.len() && j <= t.len() && (forall|i: usize| i < j ==> #[trigger] t[i] == s[i])
+    }
+
+    #[summary("x takes at most m bytes")]
+    spec fn below(x: u64, m: usize) -> bool
+        decreases m,
+    {
+        if m == 0 {
+            x == 0
+        } else {
+            below(x / 256, m - 1)
+        }
+    }
+
+    proof fn below_is(x: u64, m: usize, k: u64)
+        requires m <= 7, k == 8 * m, x >> k == 0,
+        ensures below(x, m),
+        decreases m,
+    {
+        if m > 0 {
+            let y: u64 = x / 256;
+            let e: u64 = k - 8;
+            assert(k >= 8 && k <= 56 && y == x / 256 && e == k - 8 && x >> k == 0 ==> y >> e == 0) by (bit_vector);
+            below_is(y, m - 1, e);
+        } else {
+            assert(k == 0 && x >> k == 0 ==> x == 0) by (bit_vector);
+        }
+    }
+
+    #[uses(begins, inflate_bits::bit, inflate_bits::byte, same)]
+    proof fn bit_same(s: &[u8], t: &[u8], w: u64, k: u64)
+        requires same(s, t, w), k < w, w <= 8 * s.len(), s.len() <= 288230376151711744, t.len() <= 288230376151711744,
+        ensures inflate_bits::bit(t, k) == inflate_bits::bit(s, k),
+    {
+        if k / 8 == w / 8 {
+            low_alike(t[w / 8], s[w / 8], w % 8, k % 8);
+        }
+    }
+
+    #[summary("The bits after the last one written are 0")]
+    proof fn clear(c: u64, v: u64, r: u64, n: u64, m: usize, x: u64)
+        requires r < 8, c < 256, inflate_bits::half(c, r) == 0, n >= 1, n <= 48, v < 281474976710656, v >> n == 0, x == c + (v << r), m == (r + n + 7) / 8, (r + n) % 8 != 0,
+        ensures inflate_bits::half(nth(x, m - 1), (r + n) % 8) == 0,
+    {
+        let q: u64 = (r + n) % 8;
+        let e: u64 = 8 * (m - 1);
+        let b: u64 = nth(x, m - 1);
+        inflate_bits::shr_is(c, r);
+        nth_is(x, m - 1, e);
+        assert(e == r + n - q);
+        assert(r < 8 && c < 256 && c >> r == 0 && v < 281474976710656 && x == c + (v << r) && n >= 1 && n <= 48 && v >> n == 0 && q == (r + n) % 8 && e == r + n - q && b == (x >> e) % 256 ==> b >> q == 0) by (bit_vector);
+        inflate_bits::shr_is(b, q);
+    }
+
+    #[summary("A byte under other bits")]
+    proof fn joined(x: u64, y: u64)
+        requires x < 256, y <= 36028797018963967,
+        ensures inflate_bits::join(x, y, 8) == x + 256 * y,
+    {
+        assert(inflate_bits::join(x, y, 8) == x % 2 + 2 * inflate_bits::join(x / 2, y, 7));
+        assert(inflate_bits::join(x / 2, y, 7) == x / 2 % 2 + 2 * inflate_bits::join(x / 4, y, 6));
+        assert(inflate_bits::join(x / 4, y, 6) == x / 4 % 2 + 2 * inflate_bits::join(x / 8, y, 5));
+        assert(inflate_bits::join(x / 8, y, 5) == x / 8 % 2 + 2 * inflate_bits::join(x / 16, y, 4));
+        assert(inflate_bits::join(x / 16, y, 4) == x / 16 % 2 + 2 * inflate_bits::join(x / 32, y, 3));
+        assert(inflate_bits::join(x / 32, y, 3) == x / 32 % 2 + 2 * inflate_bits::join(x / 64, y, 2));
+        assert(inflate_bits::join(x / 64, y, 2) == x / 64 % 2 + 2 * inflate_bits::join(x / 128, y, 1));
+        assert(inflate_bits::join(x / 128, y, 1) == x / 128 % 2 + 2 * inflate_bits::join(x / 256, y, 0));
+    }
+
+    #[summary("What stood before the byte of the bit w and v after it, spelled from that byte on, are the bits before w and v")]
+    #[uses(begins, inflate_bits::bit, inflate_bits::byte, inflate_bits::small, spells, written)]
+    proof fn joins(s: &[u8], t: &[u8], w: u64, v: u64, n: u64, c: u64, m: usize)
+        requires written(s, w), n >= 1, n <= 48, v < 281474976710656, v >> n == 0, m == (w % 8 + n + 7) / 8, t.len() == w / 8 + m, t.len() <= 288230376151711744, c == (if w % 8 == 0 { 0 } else { s[w / 8] }), spells(t, w / 8, m, c + (v << w % 8)), begins(s, t, w / 8),
+        ensures inflate_bits::low(t, w, n) == v, written(t, w + n),
+    {
+        let r: u64 = w % 8;
+        let j: usize = w / 8;
+        let x: u64 = c + (v << r);
+        spelled(t, j, m, x);
+        inflate_bits::shr_is(c, r);
+        assert(r < 8 && c < 256 && c >> r == 0 && v < 281474976710656 && x == c + (v << r) ==> x >> r == v) by (bit_vector);
+        inflate_bits::shr_is(x, r);
+        inflate_bits::drop_low(t, 8 * j, 8 * m, r);
+        inflate_bits::take_low(t, w, 8 * m - r, n);
+        inflate_bits::mask_is(v, n);
+        assert(n >= 1 && n <= 48 && v >> n == 0 ==> v & (1 << n) - 1 == v) by (bit_vector);
+        if (w + n) % 8 != 0 {
+            clear(c, v, r, n, m, x);
+            one_of(t, j, m, x, m - 1);
+            assert((w + n) / 8 == j + (m - 1));
+            assert((w + n) % 8 == (r + n) % 8);
+        }
+    }
+
+    #[summary("The bits before w are still there")]
+    #[uses(same, spells, written)]
+    proof fn keeps(s: &[u8], t: &[u8], w: u64, v: u64, c: u64, m: usize)
+        requires written(s, w), v < 281474976710656, m >= 1, t.len() == w / 8 + m, c == (if w % 8 == 0 { 0 } else { s[w / 8] }), spells(t, w / 8, m, c + (v << w % 8)), begins(s, t, w / 8),
+        ensures same(s, t, w),
+    {
+        if w % 8 != 0 {
+            let r: u64 = w % 8;
+            let x: u64 = c + (v << r);
+            let b: u64 = x % 256;
+            inflate_bits::shr_is(c, r);
+            inflate_bits::mask_is(b, r);
+            inflate_bits::mask_is(c, r);
+            assert(r < 8 && c < 256 && c >> r == 0 && v < 281474976710656 && x == c + (v << r) && b == x % 256 ==> b & (1 << r) - 1 == c & (1 << r) - 1) by (bit_vector);
+        }
+    }
+
+    #[summary("Numbers with the same r lowest bits have the same bit i")]
+    proof fn low_alike(x: u64, y: u64, r: u64, i: u64)
+        requires inflate_bits::tail(x, r) == inflate_bits::tail(y, r), i < r, r <= 8,
+        ensures inflate_bits::half(x, i) % 2 == inflate_bits::half(y, i) % 2,
+        decreases r,
+    {
+        if i > 0 {
+            low_alike(x / 2, y / 2, r - 1, i - 1);
+        }
+    }
+
+    #[summary("Byte i of x, the lowest one first")]
+    spec fn nth(x: u64, i: usize) -> u64
+        decreases i,
+    {
+        if i == 0 {
+            x % 256
+        } else {
+            nth(x / 256, i - 1)
+        }
+    }
+
+    proof fn nth_is(x: u64, i: usize, k: u64)
+        requires i <= 7, k == 8 * i,
+        ensures nth(x, i) == (x >> k) % 256,
+        decreases i,
+    {
+        if i > 0 {
+            let y: u64 = x / 256;
+            let e: u64 = k - 8;
+            nth_is(y, i - 1, e);
+            assert(k >= 8 && k <= 56 && y == x / 256 && e == k - 8 ==> x >> k == y >> e) by (bit_vector);
+        } else {
+            assert(k == 0 ==> x >> k == x) by (bit_vector);
+        }
+    }
+
+    #[summary("Each of the bytes that spell x")]
+    #[uses(spells)]
+    proof fn one_of(s: &[u8], j: usize, m: usize, x: u64, i: usize)
+        requires spells(s, j, m, x), i < m, m <= 7, j + m <= s.len(), s.len() <= 288230376151711744,
+        ensures s[j + i] == nth(x, i),
+        decreases i,
+    {
+        if i > 0 {
+            one_of(s, j + 1, m - 1, x / 256, i - 1);
+        }
+    }
+
+    #[summary("Writes the n bits of v after the w bits of out")]
+    #[effects(alloc)]
+    #[uses(begins, spells, written)]
+    fn put(out: &mut Vec<u8>, w: u64, v: u64, n: u32) -> ()
+        requires written(out.as_slice(), w), n >= 1, n <= 48, v < 281474976710656, v >> n as u64 == 0, out.len() <= 288230376151711736,
+        ensures written(out.as_slice(), w + n), same(old(out).as_slice(), out.as_slice(), w), inflate_bits::low(out.as_slice(), w, n) == v,
+    {
+        let r: u64 = w % 8;
+        let j: usize = (w / 8) as usize;
+        let mut c: u64 = 0;
+        if r != 0 {
+            c = out[j] as u64;
+            out.truncate(j);
+        }
+        let x: u64 = c + (v << r);
+        let m: u64 = (r + n as u64 + 7) / 8;
+        let k: u64 = 8 * m;
+        proof {
+            inflate_bits::shr_is(c, r);
+            assert(r < 8 && c < 256 && c >> r == 0 && v < 281474976710656 && x == c + (v << r) && n >= 1 && n <= 48 && v >> n as u64 == 0 && m == (r + n as u64 + 7) / 8 && k == 8 * m ==> x >> k == 0) by (bit_vector);
+            below_is(x, m, k);
+        }
+        put_bytes(out, x, m as usize);
+        proof {
+            keeps(old(out).as_slice(), out.as_slice(), w, v, c, m);
+            joins(old(out).as_slice(), out.as_slice(), w, v, n, c, m);
+        }
+    }
+
+    #[summary("Writes the m bytes that spell x")]
+    #[effects(alloc)]
+    #[uses(begins, spells)]
+    fn put_bytes(out: &mut Vec<u8>, x: u64, m: usize) -> ()
+        requires m <= 7, below(x, m), out.len() <= 288230376151711744 - m,
+        ensures out.len() == old(out).len() + m, begins(old(out).as_slice(), out.as_slice(), old(out).len()), spells(out.as_slice(), old(out).len(), m, x),
+        decreases m,
+    {
+        if m > 0 {
+            out.push((x % 256) as u8);
+            put_bytes(out, x / 256, m - 1);
+        }
+    }
+
+    #[summary("The first w bits of s and t are the same")]
+    spec fn same(s: &[u8], t: &[u8], w: u64) -> bool {
+        begins(s, t, w / 8) && (w % 8 != 0 ==> w / 8 < s.len() && w / 8 < t.len() && inflate_bits::tail(t[w / 8], w % 8) == inflate_bits::tail(s[w / 8], w % 8))
+    }
+
+    #[uses(inflate_bits::small, spells)]
+    proof fn spelled(s: &[u8], j: usize, m: usize, x: u64)
+        requires spells(s, j, m, x), m <= 7, s.len() <= 288230376151711744, j + m <= s.len(),
+        ensures inflate_bits::low(s, 8 * j, 8 * m) == x,
+        decreases m,
+    {
+        if m > 0 {
+            spelled(s, j + 1, m - 1, x / 256);
+            inflate_bits::low_byte(s, j, 0);
+            inflate_bits::word(s, 8 * j + 8, 8 * m - 8);
+            inflate_bits::join_low(s, 8 * j, 8, 8 * m - 8);
+            joined(s[j], x / 256);
+        }
+    }
+
+    #[summary("Bytes from j on that spell x")]
+    spec fn spells(s: &[u8], j: usize, m: usize, x: u64) -> bool
+        decreases m,
+    {
+        if m == 0 {
+            x == 0
+        } else {
+            j < s.len() && s[j] == x % 256 && spells(s, j + 1, m - 1, x / 256)
+        }
+    }
+
+    #[summary("What was read before w is read again")]
+    proof fn still(s: &[u8], t: &[u8], w: u64, p: u64, n: u64)
+        requires same(s, t, w), p + n <= w, n <= 62, w <= 8 * s.len(), s.len() <= 288230376151711744, t.len() <= 288230376151711744,
+        ensures inflate_bits::low(t, p, n) == inflate_bits::low(s, p, n),
+        decreases n,
+    {
+        if n > 0 {
+            bit_same(s, t, w, p);
+            still(s, t, w, p + 1, n - 1);
+        }
+    }
+
+    #[summary("w bits are written: they end in the last byte, whose higher bits are 0")]
+    spec fn written(s: &[u8], w: u64) -> bool {
+        s.len() <= 288230376151711744 && w <= 8 * s.len() && 8 * s.len() < w + 8 && (w % 8 != 0 ==> inflate_bits::half(s[w / 8], w % 8) == 0)
+    }
+}

@@ -1,4 +1,4 @@
-#[summary("Reads data (pieces with a space between them: bytes in hexadecimal, zN for N bytes of 0, or yN for N letters y) and prints the gzip member that wrap makes of it, in the same form")]
+#[summary("Reads data (pieces with a space between them: bytes in hexadecimal, zN for N bytes of 0, or yN for N letters y) and prints the gzip member that wrap makes of it, or with an argument the one that compress makes, in the same form")]
 mod write {
     #[effects(pure)]
     fn digit(c: u8) -> (r: u8)
@@ -24,7 +24,12 @@ mod write {
         if v.len() > 100000000 {
             std::process::exit(2);
         }
-        let r: Vec<u8> = gzip_write::wrap(v.as_slice());
+        let args: Vec<String> = std::env::args();
+        let r: Vec<u8> = if args.len() >= 2 {
+            gzip_compress::compress(v.as_slice())
+        } else {
+            gzip_write::wrap(v.as_slice())
+        };
         let mut out: String = String::new();
         pack(&mut out, r.as_slice());
         print_str(out.as_str());

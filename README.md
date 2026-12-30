@@ -147,7 +147,7 @@ Each mismatch is a failure of `gotgan verify` (exit code 1), named on standard e
 
 ## Building and checking gotgan
 
-gotgan is a package (`package.json` here, units in `src/`, the executable `gotgan` with the entry unit `main`). It depends on six official packages (`glob`, `gzip`, `inflate`, `semver`, `strsim` and `tar`), of which `packages/` holds unchanged copies (nothing fetches packages yet). To build it the first time:
+gotgan is a package (`package.json` here, units in `src/`, the executable `gotgan` with the entry unit `main`). It depends on six official packages (`glob`, `gzip`, `inflate`, `semver`, `strsim` and `tar`), and `gzip` on `deflate`; `packages/` holds unchanged copies of them (nothing fetches packages yet). To build it the first time:
 
 ```
 bmb build src/*.bmb packages/*/src/*.bmb -o gotgan

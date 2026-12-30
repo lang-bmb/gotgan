@@ -1,0 +1,141 @@
+#[summary("Reads data (pieces with a space between them: bytes in hexadecimal, zN for N bytes of 0, or yN for N letters y) and prints what compress makes of it, in the same form")]
+mod driver {
+    #[effects(pure)]
+    fn digit(c: u8) -> (r: u8)
+        ensures r < 16,
+    {
+        if 48 <= c && c <= 57 {
+            c - 48
+        } else if 97 <= c && c <= 102 {
+            c - 87
+        } else {
+            0
+        }
+    }
+
+    #[effects(alloc, io, nondet)]
+    fn main() -> () {
+        let mut x: Vec<u8> = Vec::new();
+        match std::io::read_to_end(&mut x) {
+            Ok(n) => {},
+            Err(e) => { std::process::exit(2); },
+        }
+        let v: Vec<u8> = unpack(x.as_slice());
+        if v.len() > 100000000 {
+            std::process::exit(2);
+        }
+        let r: Vec<u8> = deflate::compress(v.as_slice());
+        let mut out: String = String::new();
+        pack(&mut out, r.as_slice());
+        print_str(out.as_str());
+    }
+
+    #[effects(pure)]
+    fn nibble(d: u8) -> u8
+        requires d < 16,
+    {
+        if d < 10 {
+            48 + d
+        } else {
+            87 + d
+        }
+    }
+
+    #[effects(alloc)]
+    fn pack(out: &mut String, v: &[u8]) -> () {
+        let mut i: usize = 0;
+        while i < v.len()
+            invariant i <= v.len(),
+            decreases v.len() - i,
+        {
+            let n: usize = run_at(v, i);
+            if n >= 4 {
+                if v[i] == 0 {
+                    out.push_str("z");
+                } else {
+                    out.push_str("y");
+                }
+                std::num::push_u64(out, n as u64);
+                i = i + n;
+            } else {
+                let mut t: Vec<u8> = Vec::new();
+                let mut j: usize = i;
+                let mut more: bool = true;
+                while more && j < v.len()
+                    invariant i <= j, j <= v.len(), !more ==> i < j, i < v.len(),
+                    decreases (if more { 1 } else { 0 }) + v.len() - j,
+                {
+                    t.push(nibble(v[j] / 16));
+                    t.push(nibble(v[j] % 16));
+                    j = j + 1;
+                    if j < v.len() {
+                        more = run_at(v, j) < 4;
+                    }
+                }
+                match String::from_utf8(t) {
+                    Ok(h) => out.push_str(h.as_str()),
+                    Err(e) => out.push_str("?"),
+                }
+                i = j;
+            }
+            if i < v.len() {
+                out.push_str(" ");
+            }
+        }
+    }
+
+    #[summary("How many bytes from i on are the byte at i, when it is 0 or y")]
+    #[effects(pure)]
+    fn run_at(v: &[u8], i: usize) -> (r: usize)
+        requires i < v.len(),
+        ensures i + r <= v.len(),
+    {
+        if v[i] != 0 && v[i] != 121 {
+            return 0;
+        }
+        let mut j: usize = i;
+        while j < v.len() && v[j] == v[i]
+            invariant i <= j, j <= v.len(), i < v.len(),
+            decreases v.len() - j,
+        {
+            j = j + 1;
+        }
+        j - i
+    }
+
+    #[effects(alloc)]
+    fn unpack(x: &[u8]) -> Vec<u8> {
+        let mut v: Vec<u8> = Vec::new();
+        let mut i: usize = 0;
+        while i < x.len()
+            decreases x.len() - i,
+        {
+            if x[i] == 122 || x[i] == 121 {
+                let from: usize = i;
+                let b: u8 = if x[i] == 122 {
+                    0
+                } else {
+                    121
+                };
+                i = i + 1;
+                let mut n: usize = 0;
+                while i < x.len() && 48 <= x[i] && x[i] <= 57 && n < 100000
+                    invariant n < 1000000, from < i,
+                    decreases x.len() - i,
+                {
+                    n = n * 10 + (x[i] - 48) as usize;
+                    i = i + 1;
+                }
+                for k in 0..n {
+                    v.push(b);
+                }
+            } else if x[i] == 32 || x.len() - i < 2 {
+                i = i + 1;
+            } else {
+                v.push(digit(x[i]) * 16 + digit(x[i + 1]));
+                i = i + 2;
+            }
+        }
+        v
+    }
+}
