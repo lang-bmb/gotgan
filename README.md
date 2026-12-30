@@ -142,7 +142,7 @@ No compiler support is involved: gotgan reads the declaration at each path, foll
 
 **What `deps` must list, exactly.** `gotgan verify` reads, with `bmb reads`, the read set of every definition of the closure, and attributes each definition to its package by its unit. For each package `P` of the closure (the package itself and every dependency):
 
-- `P`'s `deps.packages` must be exactly the packages, other than `P`, whose functions or types the definitions of `P`'s units read as callees or types. A package that `P` reaches only through another one is not declared by `P`; a package whose units `P` uses directly must be declared even when it is also reached through another (`tests/fixtures/deps/ta_skip`); a declared package that `P`'s units do not use is an error (`tests/fixtures/deps/unused`). Specifications and declarations that come with a callee's contract do not count.
+- `P`'s `deps.packages` must be the packages, other than `P`, whose functions or types the definitions of `P`'s units read as callees or types. A package that `P` reaches only through another one need not be declared by `P`, and may be (`gotgan add` names it, to keep its edition and its `sha256`); a package whose units `P` uses directly must be declared even when it is also reached through another (`tests/fixtures/deps/ta_skip`); a declared package that `P`'s units do not use and no other package of the closure depends on is an error (`tests/fixtures/deps/unused`). Specifications and declarations that come with a callee's contract do not count.
 - `P`'s `deps.std` must be exactly the standard library units that `P`'s units reach: the ones they use directly, and those that these reach in turn inside the standard library (`json` reaches `num` and `utf8`). The standard library units reached only through another package are not declared by `P`; that package declares them.
 
 Each mismatch is a failure of `gotgan verify` (exit code 1), named on standard error. A call to a package outside the closure is an unknown name for the compiler, so `check`, `verify`, `test` and `build` fail with its diagnostic (E0304) and gotgan's hint, which names the nearest unit when one is near (`the nearest unit is ..`).
@@ -151,7 +151,7 @@ Each mismatch is a failure of `gotgan verify` (exit code 1), named on standard e
 
 ## Building and checking gotgan
 
-gotgan is a package (`package.json` here, units in `src/`, the executable `gotgan` with the entry unit `main`). It depends on six official packages (`glob`, `gzip`, `inflate`, `semver`, `strsim` and `tar`), and `gzip` on `deflate`; `packages/` holds unchanged copies of them (nothing fetches packages yet). To build it the first time:
+gotgan is a package (`package.json` here, units in `src/`, the executable `gotgan` with the entry unit `main`). It depends on six official packages (`glob`, `gzip`, `inflate`, `semver`, `strsim` and `tar`), and `gzip` on `deflate`; `packages/` holds them as `gotgan add` wrote them from their archives (nothing fetches packages yet). To build it the first time:
 
 ```
 bmb build src/*.bmb packages/*/src/*.bmb -o gotgan

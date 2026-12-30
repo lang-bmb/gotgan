@@ -129,7 +129,8 @@ mod add {
             c = d.next(c + 1);
         }
         if last == o {
-            return Edit { at: d.start(o) + 1, to: d.start(o) + 1, piece: text::cat3(" ", entry, " ") };
+            let at: usize = d.start(o) + 1;
+            return Edit { at: at, to: at, piece: opened(line(t, d.start(o)).as_str(), entry) };
         }
         Edit { at: d.end(last), to: d.end(last), piece: text::cat3(",", space.as_str(), entry) }
     }
@@ -174,6 +175,15 @@ mod add {
         decl::parse(&s[m.start..m.end])
     }
 
+    #[summary("The line break with white space at, two spaces further in; empty stays empty")]
+    #[effects(alloc)]
+    fn deeper(at: &str) -> String {
+        if at.len() == 0 {
+            return String::new();
+        }
+        text::cat2(at, "  ")
+    }
+
     #[summary("Where the dependency on name with the value goes in the text t of a package.json: in deps.packages, in the order of the names, laid out as the member it stands beside")]
     #[effects(alloc)]
     #[uses(decl::same_text, forward, std::json::after, std::json::doc_sound, std::json::node_count, std::json::nodes_in)]
@@ -191,7 +201,7 @@ mod add {
             Some(m) => m,
         };
         match d.member(t, o, "packages") {
-            None => Ok(beside(&d, t, o, "packages", text::cat3("\"packages\": { ", entry.as_str(), " }").as_str())),
+            None => Ok(beside(&d, t, o, "packages", text::cat3("\"packages\": {", opened(deeper(line(t, d.start(o)).as_str()).as_str(), entry.as_str()).as_str(), "}").as_str())),
             Some(g) => match d.member(t, g, name) { None => Ok(beside(&d, t, g, name, entry.as_str())), Some(n) => Ok(Edit { at: d.start(n), to: d.end(n), piece: String::from(value) }), },
         }
     }
@@ -302,6 +312,31 @@ mod add {
         true
     }
 
+    #[summary("The line break before at with the white space that begins its line, or empty when at is in the first line")]
+    #[effects(alloc)]
+    fn line(t: &[u8], at: usize) -> String
+        requires at <= t.len(),
+    {
+        let mut k: usize = at;
+        while k > 0
+            invariant k <= at, at <= t.len(),
+            decreases k,
+        {
+            k = k - 1;
+            if t[k] == 10 {
+                let mut e: usize = k + 1;
+                while e < at && (t[e] == 32 || t[e] == 9)
+                    invariant k < e, e <= at, at <= t.len(),
+                    decreases at - e,
+                {
+                    e = e + 1;
+                }
+                return blank(t, e);
+            }
+        }
+        String::new()
+    }
+
     #[summary("MAJOR.MINOR of the version MAJOR.MINOR.PATCH")]
     #[effects(alloc)]
     fn minor(v: &str) -> String {
@@ -348,6 +383,15 @@ mod add {
             None => Err(String::from("the dependency did not go in")),
             Some(k) => if k < p.dep_paths.len() && p.dep_paths[k] == path { Ok(new) } else { Err(String::from("the dependency did not go in")) },
         }
+    }
+
+    #[summary("The only member of an object that begins in a line with the break and white space at: on a line of its own when there is one")]
+    #[effects(alloc)]
+    fn opened(at: &str, member: &str) -> String {
+        if at.len() == 0 {
+            return text::cat3(" ", member, " ");
+        }
+        text::cat4(at, "  ", member, at)
     }
 
     #[summary("The sha256 that the text t of a package.json gives for its dependency name")]

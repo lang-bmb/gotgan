@@ -1,9 +1,0 @@
-[package]
-name = "reference"
-version = "0.0.0"
-edition = "2021"
-publish = false
-default-run = "reference"
-
-[dependencies]
-tar = { version = "=0.4.47", default-features = false }

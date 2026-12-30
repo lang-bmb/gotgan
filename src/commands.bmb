@@ -26,6 +26,20 @@ mod commands {
         a
     }
 
+    #[summary("Whether a package of the closure nodes other than v depends on the package name: gotgan add names such a one too, to keep its edition and its sha256")]
+    #[effects(pure)]
+    fn beneath(nodes: &[resolve::Node], v: usize, name: &str) -> bool {
+        for w in 0..nodes.len() {
+            if w != v {
+                match decl::position(nodes[w].deps.as_slice(), name) {
+                    None => {},
+                    Some(k) => { return true; },
+                }
+            }
+        }
+        false
+    }
+
     #[summary("gotgan build: bmb build of the executable of bin (at most one) into target/gotgan/<name>, from the closure's files. A result row for it; gives whether it was built")]
     #[effects(alloc, io, nondet)]
     fn build(dir: &str, p: &decl::Package, nodes: &[resolve::Node], cache: &str) -> bool {
@@ -163,7 +177,7 @@ mod commands {
         out
     }
 
-    #[summary("Whether each package of the closure nodes declares exactly what its own units use, from the rows of bmb reads on the closure's files: its deps.packages are the packages whose functions or types its definitions read as callees or types (a package used only through another need not be declared, and a declared one that is not used is an error), and its deps.std are the standard library units its definitions reach, following calls inside the standard library but not through other packages. Each mismatch is said on standard error")]
+    #[summary("Whether each package of the closure nodes declares exactly what its own units use, from the rows of bmb reads on the closure's files: its deps.packages are the packages whose functions or types its definitions read as callees or types (a package used only through another need not be declared, and a declared one that neither they use nor another package of the closure depends on is an error), and its deps.std are the standard library units its definitions reach, following calls inside the standard library but not through other packages. Each mismatch is said on standard error")]
     #[effects(alloc, io, nondet)]
     fn declared_exactly(nodes: &[resolve::Node], files: &[String]) -> bool {
         let w: Vec<String> = one("reads");
@@ -215,7 +229,7 @@ mod commands {
                 invariant v < nodes.len(), calls.len() == nodes.len(),
             {
                 match decl::position(calls[v].as_slice(), nodes[v].deps[k].as_str()) {
-                    None => { ok = false; eprint_str(text::cat5("gotgan: verify: `", nodes[v].name.as_str(), "` declares the package `", nodes[v].deps[k].as_str(), "` in deps.packages, but its units use nothing of it\n").as_str()); },
+                    None => { if !beneath(nodes, v, nodes[v].deps[k].as_str()) { ok = false; eprint_str(text::cat5("gotgan: verify: `", nodes[v].name.as_str(), "` declares the package `", nodes[v].deps[k].as_str(), "` in deps.packages, but its units use nothing of it, and no other package depends on it\n").as_str()); } },
                     Some(j) => {},
                 }
             }

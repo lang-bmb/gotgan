@@ -1,8 +1,0 @@
-[package]
-name = "reference"
-version = "0.0.0"
-edition = "2021"
-publish = false
-
-[dependencies]
-miniz_oxide = "=0.9.1"
