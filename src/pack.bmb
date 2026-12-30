@@ -94,6 +94,33 @@ mod pack {
         name == "ORIGIN.md" || name == "README.md" || name == "CHANGELOG.md" || begins(name, "LICENSE") || begins(name, "LICENCE")
     }
 
+    #[summary("What the archive of the package p in dir holds: its files, by their names below NAME-VERSION/")]
+    #[effects(alloc, io, nondet)]
+    fn items(dir: &str, p: &decl::Package) -> Result<Vec<tar_write::Item>, String> {
+        for k in 0..p.dep_wants.len() {
+            if p.dep_wants[k].len() == 0 && k < p.dep_names.len() {
+                return Err(text::cat3("the dependency `", p.dep_names[k].as_str(), "` has no `version`: an archive must say which edition it takes"));
+            }
+        }
+        let names: Vec<String> = files(dir, p)?;
+        let mut v: Vec<tar_write::Item> = Vec::new();
+        for k in 0..names.len() {
+            let path: String = text::cat3(dir, "/", names[k].as_str());
+            let b: Vec<u8> = match std::fs::read(path.as_str()) {
+                Ok(d) => d,
+                Err(e) => { return Err(text::cat3(path.as_str(), ": ", e.message.as_str())); },
+            };
+            let full: String = text::cat5(p.name.as_str(), "-", p.version.as_str(), "/", names[k].as_str());
+            if full.len() > 100 {
+                return Err(text::cat3("the name `", full.as_str(), "` is longer than 100 bytes"));
+            }
+            let mut name: Vec<u8> = Vec::new();
+            name.extend_from_slice(full.as_bytes());
+            v.push(tar_write::Item { name: name, dir: false, data: b });
+        }
+        Ok(v)
+    }
+
     #[summary("The part of a pattern before its first wildcard: every name it matches begins with it")]
     #[effects(alloc)]
     fn literal(pattern: &str) -> String {
@@ -114,26 +141,10 @@ mod pack {
     #[summary("gotgan pack ARCHIVE for the package p in dir; gives the exit code: 0, or 2 when a file cannot be read, a name does not fit or the archive exists or cannot be written, after saying why on standard error. Every name in the archive begins with NAME-VERSION/")]
     #[effects(alloc, io, nondet)]
     fn pack(dir: &str, p: &decl::Package, archive: &str) -> i32 {
-        let names: Vec<String> = match files(dir, p) {
+        let v: Vec<tar_write::Item> = match items(dir, p) {
             Ok(l) => l,
             Err(w) => { stop(w.as_str()); return 2; },
         };
-        let mut v: Vec<tar_write::Item> = Vec::new();
-        for k in 0..names.len() {
-            let path: String = text::cat3(dir, "/", names[k].as_str());
-            let b: Vec<u8> = match std::fs::read(path.as_str()) {
-                Ok(d) => d,
-                Err(e) => { stop(text::cat3(path.as_str(), ": ", e.message.as_str()).as_str()); return 2; },
-            };
-            let full: String = text::cat5(p.name.as_str(), "-", p.version.as_str(), "/", names[k].as_str());
-            if full.len() > 100 {
-                stop(text::cat3("the name `", full.as_str(), "` is longer than 100 bytes").as_str());
-                return 2;
-            }
-            let mut name: Vec<u8> = Vec::new();
-            name.extend_from_slice(full.as_bytes());
-            v.push(tar_write::Item { name: name, dir: false, data: b });
-        }
         let a: Packed = match packed(v.as_slice()) {
             None => { stop("the package does not fit: it is larger than 512 MiB, or a name in it holds a byte 0"); return 2; },
             Some(x) => x,
@@ -145,7 +156,7 @@ mod pack {
         let mut r: String = text::row("pack");
         text::put_str(&mut r, "package", p.name.as_str());
         text::put_str(&mut r, "path", archive);
-        text::put_u64(&mut r, "files", names.len() as u64);
+        text::put_u64(&mut r, "files", v.len() as u64);
         text::put_u64(&mut r, "bytes", a.z.len() as u64);
         let h: [u8; 32] = std::sha256::digest(a.z.as_slice());
         text::put_str(&mut r, "sha256", hex(&h).as_str());

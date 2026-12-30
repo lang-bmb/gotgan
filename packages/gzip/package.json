@@ -1,10 +1,10 @@
 {
   "name": "gzip",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "summary": "Reading gzip data (RFC 1952) in memory, member by member, and writing it, compressed or not; proved to give a member's output exactly when its header, its compressed data, its checksum and its length are right",
   "licence": "MIT",
   "units": ["gzip", "gzip_write", "gzip_compress"],
-  "deps": { "std": ["crc32"], "packages": { "deflate": { "path": "../deflate" }, "inflate": { "path": "../inflate" } } },
+  "deps": { "std": ["crc32"], "packages": { "deflate": { "path": "../deflate", "version": "0.2" }, "inflate": { "path": "../inflate", "version": "0.1" } } },
   "origin": {
     "crate": "flate2",
     "version": "1.2.0",

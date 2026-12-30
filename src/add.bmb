@@ -1,10 +1,14 @@
 #[summary("gotgan add ARCHIVE: takes a package from an archive that gotgan pack made into packages/NAME, and names it in the dependencies of package.json. Everything is read and judged before the first file is written")]
 mod add {
-    #[summary("A place in a text and what goes there")]
-    struct Edit { at: usize, piece: String }
+    #[summary("What goes into a text in the place of its bytes from at to to")]
+    #[invariant(forward)]
+    struct Edit { at: usize, to: usize, piece: String }
 
     #[summary("What is left of an item without the directory that leads its name")]
     enum Left { Bad, Item(unpack::Item), Nothing }
+
+    #[summary("The package that is already in the place of the new one: its version, empty when there is none, and the paths of its files")]
+    struct Standing { version: String, files: Vec<String> }
 
     #[summary("gotgan add ARCHIVE for the package p in dir; gives the exit code: 0, or 2 when the archive, the package in it or a file is refused, after saying why on standard error")]
     #[effects(alloc, io, nondet)]
@@ -18,14 +22,18 @@ mod add {
             Ok(pk) => pk,
             Err(why) => { stop(text::cat3(archive, ": ", why.as_str()).as_str()); return 2; },
         };
-        match unfit(dir, p, &q) {
-            None => {},
-            Some(why) => { stop(why.as_str()); return 2; },
-        }
         let file: String = text::cat2(dir, "/package.json");
         let t: Vec<u8> = match std::fs::read(file.as_str()) {
             Ok(b) => b,
             Err(e) => { stop(text::cat3(file.as_str(), ": ", e.message.as_str()).as_str()); return 2; },
+        };
+        match unfit(dir, p, &q) {
+            None => {},
+            Some(why) => { stop(why.as_str()); return 2; },
+        }
+        let there: Standing = match standing(dir, p, &q, t.as_slice()) {
+            Ok(l) => l,
+            Err(why) => { stop(why.as_str()); return 2; },
         };
         let sum: String = sum_of(a.data.as_slice());
         let new: Vec<u8> = match named(t.as_slice(), &q, sum.as_str()) {
@@ -38,6 +46,12 @@ mod add {
             Some(items) => items,
         };
         let target: String = text::cat3(dir, "/packages/", q.name.as_str());
+        for k in 0..there.files.len() {
+            match std::fs::remove_file(there.files[k].as_str()) {
+                Ok(u) => {},
+                Err(e) => { stop(text::cat3(there.files[k].as_str(), ": ", e.message.as_str()).as_str()); return 2; },
+            }
+        }
         if !unpack::write(a.data.as_slice(), v.as_slice(), target.as_str()) {
             return 2;
         }
@@ -48,6 +62,9 @@ mod add {
         let mut r: String = text::row("add");
         text::put_str(&mut r, "package", q.name.as_str());
         text::put_str(&mut r, "version", q.version.as_str());
+        if there.version.len() > 0 {
+            text::put_str(&mut r, "was", there.version.as_str());
+        }
         text::put_str(&mut r, "path", target.as_str());
         text::put_str(&mut r, "sha256", sum.as_str());
         text::put_bool(&mut r, "ok", true);
@@ -55,15 +72,16 @@ mod add {
         0
     }
 
-    #[summary("The text t with e.piece at e.at")]
+    #[summary("The text t with e.piece in the place of the bytes from e.at to e.to")]
     #[effects(alloc)]
+    #[uses(forward)]
     fn apply(t: &[u8], e: &Edit) -> Vec<u8>
-        requires e.at <= t.len(),
+        requires e.to <= t.len(),
     {
         let mut v: Vec<u8> = Vec::new();
         v.extend_from_slice(&t[0..e.at]);
         v.extend_from_slice(e.piece.as_bytes());
-        v.extend_from_slice(&t[e.at..t.len()]);
+        v.extend_from_slice(&t[e.to..t.len()]);
         v
     }
 
@@ -89,10 +107,10 @@ mod add {
 
     #[summary("The place of the new member entry with the name in the object node o: before the first member whose name comes later, else behind the last one, with the white space that stands before that member")]
     #[effects(alloc)]
-    #[uses(decl::same_text, std::json::after, std::json::doc_sound, std::json::node_count, std::json::nodes_in)]
+    #[uses(decl::same_text, forward, std::json::after, std::json::doc_sound, std::json::node_count, std::json::nodes_in)]
     fn beside(d: &std::json::Doc, t: &[u8], o: usize, name: &str, entry: &str) -> (r: Edit)
         requires std::json::node_pos(d, o), decl::same_text(d, t),
-        ensures r.at <= t.len(),
+        ensures r.to <= t.len(),
     {
         let end: usize = d.next(o);
         let mut c: usize = o + 1;
@@ -105,15 +123,15 @@ mod add {
             let at: usize = d.start(c);
             space = blank(t, at);
             if later(t, at + 1, name) {
-                return Edit { at: at, piece: text::cat3(entry, ",", space.as_str()) };
+                return Edit { at: at, to: at, piece: text::cat3(entry, ",", space.as_str()) };
             }
             last = c + 1;
             c = d.next(c + 1);
         }
         if last == o {
-            return Edit { at: d.start(o) + 1, piece: text::cat3(" ", entry, " ") };
+            return Edit { at: d.start(o) + 1, to: d.start(o) + 1, piece: text::cat3(" ", entry, " ") };
         }
-        Edit { at: d.end(last), piece: text::cat3(",", space.as_str(), entry) }
+        Edit { at: d.end(last), to: d.end(last), piece: text::cat3(",", space.as_str(), entry) }
     }
 
     #[summary("The white space right before at")]
@@ -137,6 +155,16 @@ mod add {
         s
     }
 
+    #[summary("The declaration of the package in dir")]
+    #[effects(alloc, io, nondet)]
+    fn declaration(dir: &str) -> Result<decl::Package, String> {
+        let file: String = text::cat2(dir, "/package.json");
+        match std::fs::read(file.as_str()) {
+            Ok(b) => match decl::parse(b.as_slice()) { Ok(p) => Ok(p), Err(why) => Err(text::cat3(file.as_str(), ": ", why.as_str())), },
+            Err(e) => Err(text::cat3(file.as_str(), ": ", e.message.as_str())),
+        }
+    }
+
     #[summary("The package that the data of the item m declares")]
     #[effects(alloc)]
     #[uses(unpack::is_kept)]
@@ -148,10 +176,10 @@ mod add {
 
     #[summary("Where the dependency on name with the value goes in the text t of a package.json: in deps.packages, in the order of the names, laid out as the member it stands beside")]
     #[effects(alloc)]
-    #[uses(decl::same_text, std::json::after, std::json::doc_sound, std::json::node_count, std::json::nodes_in)]
+    #[uses(decl::same_text, forward, std::json::after, std::json::doc_sound, std::json::node_count, std::json::nodes_in)]
     fn edit(t: &[u8], name: &str, value: &str) -> (r: Result<Edit, String>)
         requires t.len() <= 16777216,
-        ensures match r { Ok(e) => e.at <= t.len(), Err(w) => true, },
+        ensures match r { Ok(e) => e.to <= t.len(), Err(w) => true, },
     {
         let d: std::json::Doc = match std::json::parse(t) {
             None => { return Err(String::from("not a JSON text")); },
@@ -164,7 +192,7 @@ mod add {
         };
         match d.member(t, o, "packages") {
             None => Ok(beside(&d, t, o, "packages", text::cat3("\"packages\": { ", entry.as_str(), " }").as_str())),
-            Some(g) => Ok(beside(&d, t, g, name, entry.as_str())),
+            Some(g) => match d.member(t, g, name) { None => Ok(beside(&d, t, g, name, entry.as_str())), Some(n) => Ok(Edit { at: d.start(n), to: d.end(n), piece: String::from(value) }), },
         }
     }
 
@@ -182,6 +210,57 @@ mod add {
             }
         }
         true
+    }
+
+    #[summary("A file below dir, whose name in the archive begins with lead, that is not among the items v; the cache and the build directory at the top are not looked into")]
+    #[effects(alloc, io, nondet)]
+    fn extra(dir: &str, lead: &str, v: &[tar_write::Item], depth: usize) -> Result<Option<String>, String>
+        decreases depth,
+    {
+        let names: Vec<String> = match std::fs::read_dir(dir) {
+            Ok(l) => l,
+            Err(e) => { return Err(text::cat3(dir, ": ", e.message.as_str())); },
+        };
+        for k in 0..names.len() {
+            if depth == 32 && (names[k] == ".bmb-cache" || names[k] == "target") {
+                continue;
+            }
+            let full: String = text::cat3(dir, "/", names[k].as_str());
+            let name: String = text::cat2(lead, names[k].as_str());
+            if holds(v, name.as_str()) {
+                continue;
+            }
+            match std::fs::read_dir(full.as_str()) {
+                Ok(l) => { if depth == 0 { return Ok(Some(name)); } match extra(full.as_str(), text::cat2(name.as_str(), "/").as_str(), v, depth - 1)? { None => {}, Some(f) => { return Ok(Some(f)); }, } },
+                Err(e) => { return Ok(Some(name)); },
+            }
+        }
+        Ok(None)
+    }
+
+    #[summary("An edit does not end before it begins")]
+    spec fn forward(e: &Edit) -> bool {
+        e.at <= e.to
+    }
+
+    #[summary("Whether an item of v has the name")]
+    #[effects(pure)]
+    fn holds(v: &[tar_write::Item], name: &str) -> bool {
+        for k in 0..v.len() {
+            if same(v[k].name.as_slice(), name.as_bytes()) {
+                return true;
+            }
+        }
+        false
+    }
+
+    #[effects(alloc)]
+    fn in_dir(dir: &str, names: &[String]) -> Vec<String> {
+        let mut v: Vec<String> = Vec::new();
+        for k in 0..names.len() {
+            v.push(text::cat3(dir, "/", names[k].as_str()));
+        }
+        v
     }
 
     #[summary("The package in the archive: its names all begin with NAME-VERSION/, as its package.json says")]
@@ -242,26 +321,16 @@ mod add {
     #[summary("Why the package name in dir/packages does not serve one that asks for the edition want")]
     #[effects(alloc, io, nondet)]
     fn missing(dir: &str, name: &str, want: &str) -> Option<String> {
-        let file: String = text::cat4(dir, "/packages/", name, "/package.json");
-        let t: Vec<u8> = match std::fs::read(file.as_str()) {
-            Ok(bytes) => bytes,
-            Err(e) => { return Some(text::cat3("add it first (", file.as_str(), " cannot be read)")); },
-        };
-        let p: decl::Package = match decl::parse(t.as_slice()) {
+        let at: String = text::cat3(dir, "/packages/", name);
+        match std::fs::symlink_metadata(at.as_str()) {
+            Ok(there) => {},
+            Err(e) => { return Some(text::cat3("add it first (there is no ", at.as_str(), ")")); },
+        }
+        let p: decl::Package = match declaration(at.as_str()) {
             Ok(x) => x,
-            Err(why) => { return Some(text::cat3(file.as_str(), ": ", why.as_str())); },
+            Err(why) => { return Some(why); },
         };
-        if want.len() == 0 {
-            return None;
-        }
-        if !edition::is_readable(want) {
-            return Some(text::cat3("its requirement `", want, "` cannot be read"));
-        }
-        match edition::judge(want, p.version.as_str()) {
-            edition::Met::No(a2, b2) => Some(text::cat4("it asks for ", want, " and there is ", p.version.as_str())),
-            edition::Met::Unread(e2) => Some(text::cat2("there is a version that cannot be read: ", p.version.as_str())),
-            edition::Met::Yes(a, b) => None,
-        }
+        unmet(want, p.version.as_str())
     }
 
     #[summary("The text t of a package.json with the dependency on q added, taken from an archive whose tar data has the SHA-256 sum. It is read again, and refused when it does not say so")]
@@ -281,6 +350,77 @@ mod add {
         }
     }
 
+    #[summary("The sha256 that the text t of a package.json gives for its dependency name")]
+    #[effects(alloc)]
+    #[uses(decl::same_text, std::json::after, std::json::doc_sound, std::json::node_count, std::json::nodes_in)]
+    fn recorded(t: &[u8], name: &str) -> Option<String> {
+        if t.len() > 16777216 {
+            return None;
+        }
+        let d: std::json::Doc = std::json::parse(t)?;
+        let o: usize = d.member(t, 0, "deps")?;
+        let g: usize = d.member(t, o, "packages")?;
+        let v: usize = d.member(t, g, name)?;
+        let s: usize = d.member(t, v, "sha256")?;
+        d.string_value(t, s)
+    }
+
+    #[effects(pure)]
+    fn same(a: &[u8], b: &[u8]) -> bool {
+        if a.len() != b.len() {
+            return false;
+        }
+        for k in 0..a.len()
+            invariant a.len() == b.len(),
+        {
+            if a[k] != b[k] {
+                return false;
+            }
+        }
+        true
+    }
+
+    #[summary("The package that q takes the place of. An error when what is there is not what an archive gave: gotgan does not take away what someone wrote")]
+    #[effects(alloc, io, nondet)]
+    fn standing(dir: &str, p: &decl::Package, q: &decl::Package, t: &[u8]) -> Result<Standing, String> {
+        let place: String = text::cat2("packages/", q.name.as_str());
+        let target: String = text::cat3(dir, "/", place.as_str());
+        match decl::position(p.dep_names.as_slice(), q.name.as_str()) {
+            None => match std::fs::symlink_metadata(target.as_str()) { Ok(any) => { return Err(text::cat2(target.as_str(), " exists already")); }, Err(e) => { return Ok(Standing { version: String::new(), files: Vec::new() }); }, },
+            Some(k) => { if k >= p.dep_paths.len() || p.dep_paths[k] != place { return Err(text::cat5("the package depends on `", q.name.as_str(), "` already, and not at `", place.as_str(), "`")); } },
+        }
+        let sum: String = match recorded(t, q.name.as_str()) {
+            None => { return Err(text::cat3("the package depends on `", q.name.as_str(), "` already, without a `sha256` that says what it was made from")); },
+            Some(x) => x,
+        };
+        let before: decl::Package = declaration(target.as_str())?;
+        let v: Vec<tar_write::Item> = pack::items(target.as_str(), &before)?;
+        let kept: bool = match tar_write::archive(v.as_slice()) {
+            None => false,
+            Some(b) => b.len() <= unpack::MOST && sum_of(b.as_slice()) == sum,
+        };
+        if !kept {
+            return Err(text::cat2(target.as_str(), " was changed since it was added"));
+        }
+        let lead: String = text::cat4(before.name.as_str(), "-", before.version.as_str(), "/");
+        match extra(target.as_str(), lead.as_str(), v.as_slice(), 32)? {
+            None => {},
+            Some(f) => { return Err(text::cat4(target.as_str(), " holds `", f.as_str(), "`, which did not come with it")); },
+        }
+        for k in 0..p.dep_names.len() {
+            if p.dep_names[k] == q.name || k >= p.dep_paths.len() {
+                continue;
+            }
+            let o: decl::Package = declaration(text::cat3(dir, "/", p.dep_paths[k].as_str()).as_str())?;
+            match decl::position(o.dep_names.as_slice(), q.name.as_str()) {
+                None => {},
+                Some(m) => { if m < o.dep_wants.len() { match unmet(o.dep_wants[m].as_str(), q.version.as_str()) { None => {}, Some(why) => { return Err(text::cat5("`", o.name.as_str(), "` depends on `", q.name.as_str(), text::cat2("`: ", why.as_str()).as_str())); }, } } },
+            }
+        }
+        let files: Vec<String> = in_dir(target.as_str(), pack::files(target.as_str(), &before)?.as_slice());
+        Ok(Standing { version: before.version, files: files })
+    }
+
     #[summary("Says on standard error why gotgan add stops")]
     #[effects(alloc, io)]
     fn stop(why: &str) -> () {
@@ -296,23 +436,14 @@ mod add {
         pack::hex(&h)
     }
 
-    #[summary("Why the package p in dir cannot take the package q: it has it or something in its place already, q has an executable, or a package that q depends on is not beside it yet or not in an edition that q takes")]
+    #[summary("Why the package p in dir cannot take the package q: q is the package itself, q has an executable, or a package that q depends on is not beside it yet or not in an edition that q takes")]
     #[effects(alloc, io, nondet)]
     fn unfit(dir: &str, p: &decl::Package, q: &decl::Package) -> Option<String> {
         if p.name == q.name {
             return Some(text::cat3("the package `", q.name.as_str(), "` cannot depend on itself"));
         }
-        match decl::position(p.dep_names.as_slice(), q.name.as_str()) {
-            None => {},
-            Some(k) => { return Some(text::cat3("the package depends on `", q.name.as_str(), "` already")); },
-        }
         if q.bin_names.len() > 0 {
             return Some(text::cat3("`", q.name.as_str(), "` has an executable, so no package depends on it"));
-        }
-        let target: String = text::cat3(dir, "/packages/", q.name.as_str());
-        match std::fs::symlink_metadata(target.as_str()) {
-            Ok(there) => { return Some(text::cat2(target.as_str(), " exists already")); },
-            Err(e) => {},
         }
         for k in 0..q.dep_names.len() {
             if k >= q.dep_paths.len() || k >= q.dep_wants.len() {
@@ -327,6 +458,22 @@ mod add {
             }
         }
         None
+    }
+
+    #[summary("Why the version does not serve one that asks for the edition want")]
+    #[effects(alloc)]
+    fn unmet(want: &str, version: &str) -> Option<String> {
+        if want.len() == 0 {
+            return None;
+        }
+        if !edition::is_readable(want) {
+            return Some(text::cat3("its requirement `", want, "` cannot be read"));
+        }
+        match edition::judge(want, version) {
+            edition::Met::No(a2, b2) => Some(text::cat4("it asks for ", want, " and there is ", version)),
+            edition::Met::Unread(e2) => Some(text::cat2("there is a version that cannot be read: ", version)),
+            edition::Met::Yes(a, b) => None,
+        }
     }
 
     #[effects(alloc)]

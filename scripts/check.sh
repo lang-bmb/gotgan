@@ -51,9 +51,12 @@
 #  12. `gotgan add` on archives of this repository's packages: each lands in
 #      packages/ as tar reads it, and package.json is the old one with the
 #      dependencies and the sha256 of the tar data. A package whose own
-#      dependency is not there yet, one that is there already, an executable
+#      dependency is not there yet, a directory in its place, an executable
 #      and an archive that is not named as its package says are refused (2),
-#      and nothing is written.
+#      and nothing is written. A dependency that came from an archive is
+#      replaced by another edition, but not when another package asks for the
+#      old one, when a file of it was changed or added, or when package.json
+#      has no sha256 for it (2).
 # It runs on copies of this repository's files, so that every cache starts
 # empty; gotgan itself is proved with --no-cache.
 # Every line gotgan writes on standard output must be a JSON object. The
@@ -499,7 +502,48 @@ fi
 cp -r "$work/taker" "$work/sums"
 sed -i 's/"sha256": "[0-9a-f]/"sha256": "X/' "$work/sums/package.json"
 expect 2 'is not 64 lower-case hexadecimal digits' --package "$work/sums" check
-expect 2 'depends on `tar` already' --package "$work/taker" add "$work/tar.pkg"
+cp -r "$work/taker" "$work/again"
+expect 0 '"was":' --package "$work/again" add "$work/tar.pkg"
+if ! diff -r "$work/taker" "$work/again" >&2; then
+    echo "FAIL gotgan add: the same archive twice is not the same package" >&2
+    failed=1
+fi
+cp -r "$root/packages" "$work/loose"
+sed -i 's/, "version": "[0-9.]*" }/ }/' "$work/loose/deflate/package.json"
+expect 2 'the dependency `inflate` has no `version`' --package "$work/loose/deflate" pack "$work/loose.pkg"
+newer() {
+    cp -r "$root/packages/$1" "$work/newer-$1"
+    sed -i "0,/\"version\": \"[0-9.]*\"/s//\"version\": \"$2\"/" "$work/newer-$1/package.json"
+    rm "$work/newer-$1"/LICENSE*
+    echo new > "$work/newer-$1/CHANGELOG.md"
+    expect 0 '"command":"pack"' --package "$work/newer-$1" pack "$work/newer-$1.pkg"
+}
+newer tar 0.1.99
+newer inflate 0.2.0
+expect 0 '"version":"0.1.99","was":"0.1.' --package "$work/again" add "$work/newer-tar.pkg"
+mkdir "$work/newer.want"
+tar -xzf "$work/newer-tar.pkg" -C "$work/newer.want" --strip-components=1
+if ! diff -r "$work/newer.want" "$work/again/packages/tar" >&2; then
+    echo "FAIL gotgan add: a replaced package is not the archive's" >&2
+    failed=1
+fi
+rm -rf "$work/keep"
+cp -r "$work/again" "$work/keep"
+expect 2 '`(deflate|gzip)` depends on `inflate`: it asks for 0.1 and there is 0.2.0' --package "$work/again" add "$work/newer-inflate.pkg"
+echo mine > "$work/again/packages/tar/notes.txt"
+echo mine > "$work/keep/packages/tar/notes.txt"
+expect 2 'holds `tar-0.1.99/notes.txt`, which did not come with it' --package "$work/again" add "$work/tar.pkg"
+rm "$work/again/packages/tar/notes.txt" "$work/keep/packages/tar/notes.txt"
+echo mine >> "$work/again/packages/tar/CHANGELOG.md"
+echo mine >> "$work/keep/packages/tar/CHANGELOG.md"
+expect 2 'packages/tar was changed since it was added' --package "$work/again" add "$work/tar.pkg"
+if ! diff -r "$work/keep" "$work/again" >&2; then
+    echo "FAIL gotgan add: something was written by a replacement that was refused" >&2
+    failed=1
+fi
+cp -r "$work/taker" "$work/bare"
+sed -i 's/, "sha256": "[0-9a-f]*"//g' "$work/bare/package.json"
+expect 2 'already, without a `sha256`' --package "$work/bare" add "$work/tar.pkg"
 adding
 mkdir -p "$work/taker/packages/tar"
 expect 2 'packages/tar exists already' --package "$work/taker" add "$work/tar.pkg"
