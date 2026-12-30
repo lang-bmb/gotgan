@@ -514,7 +514,14 @@ expect 2 'the dependency `inflate` has no `version`' --package "$work/loose/defl
 newer() {
     cp -r "$root/packages/$1" "$work/newer-$1"
     sed -i "0,/\"version\": \"[0-9.]*\"/s//\"version\": \"$2\"/" "$work/newer-$1/package.json"
-    rm "$work/newer-$1"/LICENSE*
+    # Without its tests: a directory that the new edition does not have must go too.
+    rm -r "$work/newer-$1"/LICENSE* "$work/newer-$1/tests"
+    python3 - "$work/newer-$1/package.json" <<'P'
+import json, sys
+d = json.load(open(sys.argv[1]))
+del d["tests"]
+json.dump(d, open(sys.argv[1], "w"), indent=2)
+P
     echo new > "$work/newer-$1/CHANGELOG.md"
     expect 0 '"command":"pack"' --package "$work/newer-$1" pack "$work/newer-$1.pkg"
 }

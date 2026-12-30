@@ -117,10 +117,6 @@ mod unpack {
             Ok(items) => items,
             Err(w) => { stop(archive, w.as_str()); return None; },
         };
-        if m.data.len() > MOST {
-            stop(archive, "it holds more than 512 MiB");
-            return None;
-        }
         Some(Read { data: m.data, items: v })
     }
 

@@ -114,7 +114,7 @@ mod gzip {
     #[uses(inflate::gave, inflate::whole, inflate_bits::place, inflate_bits::reads, inflate_huffman::seq, is_failed, is_member, sealed, told)]
     fn member(s: &[u8], a: usize, max: usize) -> (r: Result<Member, Failed>)
         requires inflate_bits::small(s), a <= s.len(),
-        ensures told(s, a, max, &r), match r { Ok(m) => a < m.next && m.next <= s.len(), Err(f) => true, },
+        ensures told(s, a, max, &r), match r { Ok(m) => a < m.next && m.next <= s.len() && m.data.len() <= max, Err(f) => true, },
     {
         let mut out: Vec<u8> = Vec::new();
         let body: usize = match header(s, a) {

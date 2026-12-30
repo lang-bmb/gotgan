@@ -55,6 +55,9 @@ mod add {
         if !unpack::write(a.data.as_slice(), v.as_slice(), target.as_str()) {
             return 2;
         }
+        for k in 0..there.files.len() {
+            clear(target.as_str(), there.files[k].as_str());
+        }
         match std::fs::write(file.as_str(), new.as_slice()) {
             Ok(u) => {},
             Err(e) => { stop(text::cat3(file.as_str(), ": ", e.message.as_str()).as_str()); return 2; },
@@ -154,6 +157,22 @@ mod add {
             s.push(if t[i] == 10 { '\n' } else if t[i] == 9 { '\t' } else if t[i] == 13 { '\r' } else { ' ' });
         }
         s
+    }
+
+    #[summary("Takes away the directories between dir and the file path that was in them, from the inside out, up to the first that still holds something")]
+    #[effects(alloc, io)]
+    fn clear(dir: &str, path: &str) -> () {
+        let mut at: String = unpack::above(path);
+        for n in 0..32 {
+            if at.len() <= dir.len() {
+                return;
+            }
+            match std::fs::remove_dir(at.as_str()) {
+                Ok(u) => {},
+                Err(e) => { return; },
+            }
+            at = unpack::above(at.as_str());
+        }
     }
 
     #[summary("The declaration of the package in dir")]
