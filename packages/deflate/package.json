@@ -1,10 +1,10 @@
 {
   "name": "deflate",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "summary": "Compressing to deflate data (RFC 1951) in memory, proved to be read back by the package inflate as what was put in",
   "licence": "MIT",
   "units": ["deflate_bits", "deflate_codes", "deflate_steps", "deflate_head", "deflate_tree", "deflate_plan", "deflate"],
-  "deps": { "std": [], "packages": { "inflate": { "path": "../inflate", "version": "0.1" } } },
+  "deps": { "std": ["bytes"], "packages": { "inflate": { "path": "../inflate", "version": "0.1" } } },
   "origin": {
     "crate": "miniz_oxide",
     "version": "0.9.1",

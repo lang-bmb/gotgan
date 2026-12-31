@@ -157,6 +157,8 @@ expect 1 '"unproved":1,.*"ok":false' --package "$fixtures/unproved" verify
 expect 1 '"escapes":1,.*"ok":false' --package "$fixtures/escape" verify
 expect 1 '"termination_unproved":1,.*"ok":false' --package "$fixtures/termination" verify
 expect 1 'they reach \[num\] and deps.std lists \[str\]' --package "$fixtures/std_mismatch" verify
+# A unit that only a contract names may be declared.
+expect 0 '"std":\["bytes"\].*"ok":true' --package "$fixtures/spec_std" verify
 expect 1 '"line":3,.*"expected":"4\\\\x0a","got":"3\\\\x0a"' --package "$fixtures/wrong_output" test
 expect 1 '"line":4,.*"diff":"@@ -1,6 \+1,6 @@\\n b\\n a\\n-m\\n\+n\\n a\\n n\\n a\\n"' --package "$fixtures/wrong_output" test
 expect 1 '"passed":1,"failed":2,"ok":false' --package "$fixtures/wrong_output" test

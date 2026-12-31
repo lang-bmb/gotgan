@@ -1,0 +1,9 @@
+{
+  "name": "spec_std",
+  "version": "0.1.0",
+  "summary": "Names a specification of std::bytes and calls nothing of it",
+  "units": ["spec_std"],
+  "deps": {
+    "std": ["bytes"]
+  }
+}

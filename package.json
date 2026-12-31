@@ -7,7 +7,7 @@
   "deps": {
     "std": ["bytes", "json", "num", "sha256", "str", "utf8"],
     "packages": {
-      "deflate": { "path": "packages/deflate", "version": "0.2", "sha256": "0694eb9e348c6b3a0b5871edc00fdc709dfedf7f390e9ca3daa09da70fab37b9" },
+      "deflate": { "path": "packages/deflate", "version": "0.2", "sha256": "4fbceb5331910f352df9855fc580f6224e6ed34be8a316be88e46d924c2aaee0" },
       "glob": { "path": "packages/glob", "version": "0.2", "sha256": "8600957545423c218318684a89857b954615d411d84edb6b7ff9f66c4abcc68f" },
       "gzip": { "path": "packages/gzip", "version": "0.2", "sha256": "c7bd6a80f3b86904c0180ed76392b2659c94b6b07aa6f02fee4f38c910bab688" },
       "inflate": { "path": "packages/inflate", "version": "0.1", "sha256": "0e25261843392b9ac1783346121a49ea3d81083456c4ef708a57559923ef840d" },

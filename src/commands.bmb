@@ -40,6 +40,22 @@ mod commands {
         false
     }
 
+    #[summary("Whether v holds every text of least, and no text that neither least nor most holds")]
+    #[effects(pure)]
+    fn between(least: &[String], v: &[String], most: &[String]) -> bool {
+        for k in 0..least.len() {
+            if !holds(v, least[k].as_str()) {
+                return false;
+            }
+        }
+        for k in 0..v.len() {
+            if !holds(least, v[k].as_str()) && !holds(most, v[k].as_str()) {
+                return false;
+            }
+        }
+        true
+    }
+
     #[summary("gotgan build: bmb build of the executable of bin (at most one) into target/gotgan/<name>, from the closure's files. A result row for it; gives whether it was built")]
     #[effects(alloc, io, nondet)]
     fn build(dir: &str, p: &decl::Package, nodes: &[resolve::Node], cache: &str) -> bool {
@@ -177,7 +193,7 @@ mod commands {
         out
     }
 
-    #[summary("Whether each package of the closure nodes declares exactly what its own units use, from the rows of bmb reads on the closure's files: its deps.packages are the packages whose functions or types its definitions read as callees or types (a package used only through another need not be declared, and a declared one that neither they use nor another package of the closure depends on is an error), and its deps.std are the standard library units its definitions reach, following calls inside the standard library but not through other packages. Each mismatch is said on standard error")]
+    #[summary("Whether each package of the closure nodes declares exactly what its own units use, from the rows of bmb reads on the closure's files: its deps.packages are the packages whose functions or types its definitions read as callees or types (a package used only through another need not be declared, and a declared one that neither they use, in a specification or in code, nor another package of the closure depends on is an error), and its deps.std are the standard library units its definitions reach, following calls inside the standard library but not through other packages. A unit that only their specifications name may be declared, and need not: a callee's contract brings such names too. Each mismatch is said on standard error")]
     #[effects(alloc, io, nondet)]
     fn declared_exactly(nodes: &[resolve::Node], files: &[String]) -> bool {
         let w: Vec<String> = one("reads");
@@ -188,34 +204,23 @@ mod commands {
             return false;
         }
         let rs: Vec<tool::Reads> = tool::reads_rows(o.stdout.as_slice());
-        let mut calls: Vec<Vec<String>> = Vec::new();
-        let mut stds: Vec<Vec<String>> = Vec::new();
-        for v in 0..nodes.len()
-            invariant calls.len() == v, stds.len() == v,
-        {
-            calls.push(Vec::new());
-            stds.push(Vec::new());
-        }
+        let mut calls: Vec<Vec<String>> = empties(nodes.len());
+        let mut stds: Vec<Vec<String>> = empties(nodes.len());
+        let mut named: Vec<Vec<String>> = empties(nodes.len());
+        let mut named_stds: Vec<Vec<String>> = empties(nodes.len());
         let mut sfrom: Vec<String> = Vec::new();
         let mut sto: Vec<String> = Vec::new();
+        let mut nfrom: Vec<String> = Vec::new();
+        let mut nto: Vec<String> = Vec::new();
         for k in 0..rs.len()
-            invariant calls.len() == nodes.len(), stds.len() == nodes.len(),
+            invariant calls.len() == nodes.len(), stds.len() == nodes.len(), named.len() == nodes.len(), named_stds.len() == nodes.len(),
         {
-            let from_std: Option<String> = std_unit_of(rs[k].def.as_str());
-            let from: Option<usize> = owner(nodes, unit_of(rs[k].def.as_str()).as_str());
-            for m in 0..rs[k].paths.len()
-                invariant k < rs.len(), calls.len() == nodes.len(), stds.len() == nodes.len(),
-            {
-                let q: String = rs[k].paths[m].clone();
-                match std_unit_of(q.as_str()) {
-                    None => match from { None => {}, Some(v) => match owner(nodes, unit_of(q.as_str()).as_str()) { None => {}, Some(w2) => { if w2 != v { add_once(&mut calls[v], nodes[w2].name.as_str()); } }, }, },
-                    Some(y) => { if decl::is_std(y.as_str()) { match &from_std { None => match from { None => {}, Some(v) => add_once(&mut stds[v], y.as_str()), }, Some(x) => { if *x != y { sfrom.push(x.clone()); sto.push(y.clone()); } }, } } },
-                }
-            }
+            uses_of(nodes, rs[k].def.as_str(), rs[k].paths.as_slice(), &mut calls, &mut stds, &mut sfrom, &mut sto);
+            uses_of(nodes, rs[k].def.as_str(), rs[k].specs.as_slice(), &mut named, &mut named_stds, &mut nfrom, &mut nto);
         }
         let mut ok: bool = true;
         for v in 0..nodes.len()
-            invariant calls.len() == nodes.len(), stds.len() == nodes.len(),
+            invariant calls.len() == nodes.len(), stds.len() == nodes.len(), named.len() == nodes.len(), named_stds.len() == nodes.len(),
         {
             for k in 0..calls[v].len()
                 invariant v < nodes.len(), calls.len() == nodes.len(),
@@ -226,15 +231,16 @@ mod commands {
                 }
             }
             for k in 0..nodes[v].deps.len()
-                invariant v < nodes.len(), calls.len() == nodes.len(),
+                invariant v < nodes.len(), calls.len() == nodes.len(), named.len() == nodes.len(),
             {
                 match decl::position(calls[v].as_slice(), nodes[v].deps[k].as_str()) {
-                    None => { if !beneath(nodes, v, nodes[v].deps[k].as_str()) { ok = false; eprint_str(text::cat5("gotgan: verify: `", nodes[v].name.as_str(), "` declares the package `", nodes[v].deps[k].as_str(), "` in deps.packages, but its units use nothing of it, and no other package depends on it\n").as_str()); } },
+                    None => { if !holds(named[v].as_slice(), nodes[v].deps[k].as_str()) && !beneath(nodes, v, nodes[v].deps[k].as_str()) { ok = false; eprint_str(text::cat5("gotgan: verify: `", nodes[v].name.as_str(), "` declares the package `", nodes[v].deps[k].as_str(), "` in deps.packages, but its units use nothing of it, and no other package depends on it\n").as_str()); } },
                     Some(j) => {},
                 }
             }
             let reach: Vec<String> = std_closure(stds[v].as_slice(), sfrom.as_slice(), sto.as_slice());
-            if !same_set(reach.as_slice(), nodes[v].std.as_slice()) {
+            let may: Vec<String> = std_closure(named_stds[v].as_slice(), sfrom.as_slice(), sto.as_slice());
+            if !between(reach.as_slice(), nodes[v].std.as_slice(), may.as_slice()) {
                 ok = false;
                 eprint_str(text::cat5("gotgan: verify: deps.std of `", nodes[v].name.as_str(), "` must list exactly the standard library units its units reach; they reach [", joined(reach.as_slice()).as_str(), text::cat3("] and deps.std lists [", joined(nodes[v].std.as_slice()).as_str(), "]\n").as_str()).as_str());
             }
@@ -252,6 +258,20 @@ mod commands {
             n = n.saturating_add(nodes[v].units.len() as u64);
         }
         n
+    }
+
+    #[summary("As many empty lists of texts as n")]
+    #[effects(alloc)]
+    fn empties(n: usize) -> (r: Vec<Vec<String>>)
+        ensures r.len() == n,
+    {
+        let mut v: Vec<Vec<String>> = Vec::new();
+        for k in 0..n
+            invariant v.len() == k,
+        {
+            v.push(Vec::new());
+        }
+        v
     }
 
     #[summary("bmb fmt --check on files: whether they are in normal form; the compiler's rows and messages are passed on")]
@@ -275,6 +295,15 @@ mod commands {
                     Some(at) => { match quoted_unit(rs[k].line.as_str()) { None => {}, Some(u) => { if u != "std" { match owner(nodes, u.as_str()) { None => { eprint_str("gotgan: `"); eprint_str(u.as_str()); eprint_str("` is not a unit of this package or of a package in its deps.packages (a call to another package needs that package in deps.packages)"); let known: Vec<String> = unit_names(nodes); match nearest::meant(known.as_slice(), u.as_str()) { None => {}, Some(i) => { eprint_str("; the nearest unit is `"); eprint_str(known[i].as_str()); eprint_str("`"); }, } eprint_str("\n"); return; }, Some(v) => {}, } } }, } },
                 }
             }
+        }
+    }
+
+    #[summary("Whether x is one of the texts v")]
+    #[effects(pure)]
+    fn holds(v: &[String], x: &str) -> bool {
+        match decl::position(v, x) {
+            None => false,
+            Some(j) => true,
         }
     }
 
@@ -471,23 +500,6 @@ mod commands {
         true
     }
 
-    #[summary("Whether the texts a and b hold the same texts, each once")]
-    #[effects(pure)]
-    fn same_set(a: &[String], b: &[String]) -> bool {
-        if a.len() != b.len() {
-            return false;
-        }
-        for k in 0..a.len()
-            invariant k <= a.len(),
-        {
-            match decl::position(b, a[k].as_str()) {
-                None => { return false; },
-                Some(j) => {},
-            }
-        }
-        true
-    }
-
     #[summary("The standard library units reached from the units direct, following the calls between standard library units (the edge k goes from sfrom[k] to sto[k]), into out")]
     #[effects(alloc)]
     fn std_closure(direct: &[String], sfrom: &[String], sto: &[String]) -> Vec<String> {
@@ -675,6 +687,25 @@ mod commands {
         match String::from_utf8(v) {
             Ok(s) => s,
             Err(bad) => String::new(),
+        }
+    }
+
+    #[summary("Notes what the definition def reads by the paths qs: in calls the packages other than its own and in stds the standard library units, at its package's place in nodes; for a definition of the standard library, the unit it is in and the other unit, in sfrom and sto")]
+    #[effects(alloc)]
+    fn uses_of(nodes: &[resolve::Node], def: &str, qs: &[String], calls: &mut Vec<Vec<String>>, stds: &mut Vec<Vec<String>>, sfrom: &mut Vec<String>, sto: &mut Vec<String>) -> ()
+        requires calls.len() == nodes.len(), stds.len() == nodes.len(),
+        ensures calls.len() == nodes.len(), stds.len() == nodes.len(),
+    {
+        let from_std: Option<String> = std_unit_of(def);
+        let from: Option<usize> = owner(nodes, unit_of(def).as_str());
+        for m in 0..qs.len()
+            invariant calls.len() == nodes.len(), stds.len() == nodes.len(),
+        {
+            let q: String = qs[m].clone();
+            match std_unit_of(q.as_str()) {
+                None => match from { None => {}, Some(v) => match owner(nodes, unit_of(q.as_str()).as_str()) { None => {}, Some(w2) => { if w2 != v { add_once(&mut calls[v], nodes[w2].name.as_str()); } }, }, },
+                Some(y) => { if decl::is_std(y.as_str()) { match &from_std { None => match from { None => {}, Some(v) => add_once(&mut stds[v], y.as_str()), }, Some(x) => { if *x != y { sfrom.push(x.clone()); sto.push(y.clone()); } }, } } },
+            }
         }
     }
 

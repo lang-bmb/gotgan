@@ -163,7 +163,7 @@ mod deflate_head {
     }
 
     #[effects(alloc)]
-    #[uses(deflate_bits::begins, deflate_bits::same, deflate_bits::written, head_at, shaped, size)]
+    #[uses(deflate_bits::same, deflate_bits::written, head_at, shaped, size, std::bytes::same_upto)]
     fn put_codes(out: &mut Vec<u8>, w: u64, h: &Head) -> (r: u64)
         requires shaped(h), seven(h.code.lens.as_slice()), numbers(h, out.as_slice(), w), deflate_bits::written(out.as_slice(), w + 14), w <= 1152921504606880000,
         ensures r == w + size(h), r <= w + 5000, deflate_bits::written(out.as_slice(), r), deflate_bits::same(old(out).as_slice(), out.as_slice(), w), head_at(h, out.as_slice(), w),
@@ -178,7 +178,7 @@ mod deflate_head {
 
     #[summary("Writes the head behind the w bits of out, and gives how many bits there are then")]
     #[effects(alloc)]
-    #[uses(deflate_bits::begins, deflate_bits::same, deflate_bits::written, head_at, shaped, size)]
+    #[uses(deflate_bits::same, deflate_bits::written, head_at, shaped, size, std::bytes::same_upto)]
     fn put_head(out: &mut Vec<u8>, w: u64, h: &Head) -> (r: u64)
         requires shaped(h), seven(h.code.lens.as_slice()), deflate_bits::written(out.as_slice(), w), w <= 1152921504606880000,
         ensures r == w + size(h), r <= w + 5000, deflate_bits::written(out.as_slice(), r), deflate_bits::same(old(out).as_slice(), out.as_slice(), w), head_at(h, out.as_slice(), w),
@@ -212,7 +212,7 @@ mod deflate_head {
 
     #[summary("Writes the lengths in the code c")]
     #[effects(alloc)]
-    #[uses(deflate_bits::begins, deflate_bits::same, deflate_bits::written, deflate_codes::ready)]
+    #[uses(deflate_bits::same, deflate_bits::written, deflate_codes::ready, std::bytes::same_upto)]
     fn put_lens(out: &mut Vec<u8>, w: u64, c: &deflate_codes::Book, v: &[u8]) -> (r: u64)
         requires deflate_codes::ready(c), named(c.lens.as_slice(), v), v.len() <= 320, deflate_bits::written(out.as_slice(), w), w <= 1152921504606900000,
         ensures r == w + place(c.lens.as_slice(), v, v.len()), r >= w, r <= w + 4800, deflate_bits::written(out.as_slice(), r), deflate_bits::same(old(out).as_slice(), out.as_slice(), w), listed(c.lens.as_slice(), out.as_slice(), w, v, v.len()),
@@ -296,7 +296,7 @@ mod deflate_head {
 
     #[summary("Writes the lengths of the code for the lengths")]
     #[effects(alloc)]
-    #[uses(deflate_bits::begins, deflate_bits::same, deflate_bits::written, inflate_huffman::at, shaped)]
+    #[uses(deflate_bits::same, deflate_bits::written, inflate_huffman::at, shaped, std::bytes::same_upto)]
     fn put_threes(out: &mut Vec<u8>, w: u64, h: &Head) -> ()
         requires shaped(h), seven(h.code.lens.as_slice()), deflate_bits::written(out.as_slice(), w), w <= 1152921504606900000,
         ensures deflate_bits::written(out.as_slice(), w + 3 * h.given), deflate_bits::same(old(out).as_slice(), out.as_slice(), w), threes(h.code.lens.as_slice(), out.as_slice(), w, h.given),
@@ -311,14 +311,14 @@ mod deflate_head {
         }
     }
 
-    #[uses(deflate_bits::begins, deflate_bits::same)]
+    #[uses(deflate_bits::same, std::bytes::same_upto)]
     proof fn same_all(s: &[u8], w: u64)
         requires w <= 8 * s.len(),
         ensures deflate_bits::same(s, s, w),
     {}
 
     #[summary("What is the same up to bit w is so up to an earlier one")]
-    #[uses(deflate_bits::begins, deflate_bits::same)]
+    #[uses(deflate_bits::same, std::bytes::same_upto)]
     proof fn same_less(s: &[u8], t: &[u8], w: u64, v: u64)
         requires deflate_bits::same(s, t, w), v <= w, w <= 8 * s.len(), w <= 8 * t.len(),
         ensures deflate_bits::same(s, t, v),

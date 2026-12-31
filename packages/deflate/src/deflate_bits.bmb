@@ -1,10 +1,5 @@
 #[summary("Writing a byte string bit by bit, the lowest bit of a byte first (RFC 1951 3.1.1), as inflate_bits reads it")]
 mod deflate_bits {
-    #[summary("The first j bytes of t are those of s")]
-    spec fn begins(s: &[u8], t: &[u8], j: usize) -> bool {
-        j <= s.len() && j <= t.len() && (forall|i: usize| i < j ==> #[trigger] t[i] == s[i])
-    }
-
     #[summary("x takes at most m bytes")]
     spec fn below(x: u64, m: usize) -> bool
         decreases m,
@@ -31,7 +26,7 @@ mod deflate_bits {
         }
     }
 
-    #[uses(begins, inflate_bits::bit, inflate_bits::byte, same)]
+    #[uses(inflate_bits::bit, inflate_bits::byte, same, std::bytes::same_upto)]
     proof fn bit_same(s: &[u8], t: &[u8], w: u64, k: u64)
         requires same(s, t, w), k < w, w <= 8 * s.len(), s.len() <= 288230376151711744, t.len() <= 288230376151711744,
         ensures inflate_bits::bit(t, k) == inflate_bits::bit(s, k),
@@ -72,9 +67,9 @@ mod deflate_bits {
     }
 
     #[summary("What stood before the byte of the bit w and v after it, spelled from that byte on, are the bits before w and v")]
-    #[uses(begins, inflate_bits::bit, inflate_bits::byte, inflate_bits::small, spells, written)]
+    #[uses(inflate_bits::bit, inflate_bits::byte, inflate_bits::small, spells, std::bytes::same_upto, written)]
     proof fn joins(s: &[u8], t: &[u8], w: u64, v: u64, n: u64, c: u64, m: usize)
-        requires written(s, w), n >= 1, n <= 48, v < 281474976710656, v >> n == 0, m == (w % 8 + n + 7) / 8, t.len() == w / 8 + m, t.len() <= 288230376151711744, c == (if w % 8 == 0 { 0 } else { s[w / 8] }), spells(t, w / 8, m, c + (v << w % 8)), begins(s, t, w / 8),
+        requires written(s, w), n >= 1, n <= 48, v < 281474976710656, v >> n == 0, m == (w % 8 + n + 7) / 8, t.len() == w / 8 + m, t.len() <= 288230376151711744, c == (if w % 8 == 0 { 0 } else { s[w / 8] }), spells(t, w / 8, m, c + (v << w % 8)), std::bytes::same_upto(t, s, w / 8),
         ensures inflate_bits::low(t, w, n) == v, written(t, w + n),
     {
         let r: u64 = w % 8;
@@ -99,7 +94,7 @@ mod deflate_bits {
     #[summary("The bits before w are still there")]
     #[uses(same, spells, written)]
     proof fn keeps(s: &[u8], t: &[u8], w: u64, v: u64, c: u64, m: usize)
-        requires written(s, w), v < 281474976710656, m >= 1, t.len() == w / 8 + m, c == (if w % 8 == 0 { 0 } else { s[w / 8] }), spells(t, w / 8, m, c + (v << w % 8)), begins(s, t, w / 8),
+        requires written(s, w), v < 281474976710656, m >= 1, t.len() == w / 8 + m, c == (if w % 8 == 0 { 0 } else { s[w / 8] }), spells(t, w / 8, m, c + (v << w % 8)), std::bytes::same_upto(t, s, w / 8),
         ensures same(s, t, w),
     {
         if w % 8 != 0 {
@@ -164,7 +159,7 @@ mod deflate_bits {
 
     #[summary("Writes the n bits of v after the w bits of out")]
     #[effects(alloc)]
-    #[uses(begins, spells, written)]
+    #[uses(spells, std::bytes::same_upto, written)]
     fn put(out: &mut Vec<u8>, w: u64, v: u64, n: u32) -> ()
         requires written(out.as_slice(), w), n >= 1, n <= 48, v < 281474976710656, v >> n as u64 == 0, out.len() <= 288230376151711736,
         ensures written(out.as_slice(), w + n), same(old(out).as_slice(), out.as_slice(), w), inflate_bits::low(out.as_slice(), w, n) == v,
@@ -193,10 +188,10 @@ mod deflate_bits {
 
     #[summary("Writes the m bytes that spell x")]
     #[effects(alloc)]
-    #[uses(begins, spells)]
+    #[uses(spells, std::bytes::same_upto)]
     fn put_bytes(out: &mut Vec<u8>, x: u64, m: usize) -> ()
         requires m <= 7, below(x, m), out.len() <= 288230376151711744 - m,
-        ensures out.len() == old(out).len() + m, begins(old(out).as_slice(), out.as_slice(), old(out).len()), spells(out.as_slice(), old(out).len(), m, x),
+        ensures out.len() == old(out).len() + m, std::bytes::same_upto(out.as_slice(), old(out).as_slice(), old(out).len()), spells(out.as_slice(), old(out).len(), m, x),
         decreases m,
     {
         if m > 0 {
@@ -207,7 +202,7 @@ mod deflate_bits {
 
     #[summary("The first w bits of s and t are the same")]
     spec fn same(s: &[u8], t: &[u8], w: u64) -> bool {
-        begins(s, t, w / 8) && (w % 8 != 0 ==> w / 8 < s.len() && w / 8 < t.len() && inflate_bits::tail(t[w / 8], w % 8) == inflate_bits::tail(s[w / 8], w % 8))
+        std::bytes::same_upto(t, s, w / 8) && (w % 8 != 0 ==> w / 8 < s.len() && w / 8 < t.len() && inflate_bits::tail(t[w / 8], w % 8) == inflate_bits::tail(s[w / 8], w % 8))
     }
 
     #[uses(inflate_bits::small, spells)]

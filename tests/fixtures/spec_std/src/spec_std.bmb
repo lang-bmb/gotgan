@@ -1,0 +1,12 @@
+#[summary("Ends a line, and says with std::bytes::prefix that what was there stays")]
+mod spec_std {
+    #[summary("The text with a line feed more")]
+    #[effects(alloc)]
+    fn line(text: String) -> (r: String)
+        ensures std::bytes::prefix(text.as_bytes(), r.as_bytes()), r.len() == text.len() + 1,
+    {
+        let mut out: String = text;
+        out.push('\n');
+        out
+    }
+}

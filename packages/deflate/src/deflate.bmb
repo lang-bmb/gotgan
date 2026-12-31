@@ -49,10 +49,10 @@ mod deflate {
 
     #[summary("Writes d compressed behind the bytes of out as one block, and gives the block. reads_back says that the package inflate reads d there, and holds_on that it still does when more is written behind")]
     #[effects(alloc)]
-    #[uses(deflate_bits::begins, deflate_bits::same, deflate_bits::written)]
+    #[uses(deflate_bits::same, deflate_bits::written, std::bytes::same_upto)]
     fn append(out: &mut Vec<u8>, d: &[u8]) -> (r: Block)
         requires d.len() <= 4294967294, out.len() <= 144115188075855872,
-        ensures holds(out.as_slice(), old(out).len(), d, &r), deflate_bits::written(out.as_slice(), end(old(out).len(), &r)), deflate_bits::begins(old(out).as_slice(), out.as_slice(), old(out).len()), out.len() <= old(out).len() + 6 * d.len() + 640,
+        ensures holds(out.as_slice(), old(out).len(), d, &r), deflate_bits::written(out.as_slice(), end(old(out).len(), &r)), std::bytes::same_upto(out.as_slice(), old(out).as_slice(), old(out).len()), out.len() <= old(out).len() + 6 * d.len() + 640,
     {
         let b: Block = plan(d);
         put_block(out, d, &b);
@@ -144,7 +144,7 @@ mod deflate {
     #[uses(at, begun, deflate_bits::same, deflate_bits::written, deflate_codes::code_at, deflate_codes::ready, deflate_codes::spelled, deflate_steps::has, end, holds, inflate::total, inflate_bits::small, inflate_huffman::at, made, whole)]
     fn finish(out: &mut Vec<u8>, w: u64, j: usize, d: &[u8], b: &Block) -> ()
         requires made(d, b), begun(out.as_slice(), w, j, b, b.steps.len()), b.steps.len() <= d.len(), j <= 144115188075855872,
-        ensures holds(out.as_slice(), j, d, b), deflate_bits::written(out.as_slice(), end(j, b)), deflate_bits::begins(old(out).as_slice(), out.as_slice(), j), out.len() <= j + 6 * d.len() + 640,
+        ensures holds(out.as_slice(), j, d, b), deflate_bits::written(out.as_slice(), end(j, b)), std::bytes::same_upto(out.as_slice(), old(out).as_slice(), j), out.len() <= j + 6 * d.len() + 640,
     {
         proof {
             at_small(d, j, b, b.steps.len());
@@ -260,9 +260,9 @@ mod deflate {
     }
 
     #[summary("A block is still there when bytes come after it")]
-    #[uses(at, deflate_bits::begins, deflate_steps::has, end, holds, inflate::total, inflate_bits::small, inflate_huffman::at, made)]
+    #[uses(at, deflate_steps::has, end, holds, inflate::total, inflate_bits::small, inflate_huffman::at, made, std::bytes::same_upto)]
     proof fn holds_on(s: &[u8], t: &[u8], j: usize, d: &[u8], b: &Block)
-        requires holds(s, j, d, b), deflate_bits::begins(s, t, s.len()), t.len() <= 288230376151711744,
+        requires holds(s, j, d, b), std::bytes::same_upto(t, s, s.len()), t.len() <= 288230376151711744,
         ensures holds(t, j, d, b),
     {
         let w: u64 = 8 * s.len();
@@ -320,10 +320,10 @@ mod deflate {
 
     #[summary("Writes the head of the block behind the bytes of out")]
     #[effects(alloc)]
-    #[uses(at, begun, deflate_bits::begins, deflate_bits::same, deflate_bits::written, front, headed, made, opened)]
+    #[uses(at, begun, deflate_bits::same, deflate_bits::written, front, headed, made, opened, std::bytes::same_upto)]
     fn open(out: &mut Vec<u8>, d: &[u8], b: &Block) -> (r: u64)
         requires made(d, b), out.len() <= 144115188075855872,
-        ensures begun(out.as_slice(), r, old(out).len(), b, 0), deflate_bits::begins(old(out).as_slice(), out.as_slice(), old(out).len()),
+        ensures begun(out.as_slice(), r, old(out).len(), b, 0), std::bytes::same_upto(out.as_slice(), old(out).as_slice(), old(out).len()),
     {
         let w: u64 = 8 * out.len() as u64;
         let e: u64 = if b.own {
@@ -342,7 +342,7 @@ mod deflate {
     }
 
     #[effects(alloc)]
-    #[uses(deflate_bits::begins, deflate_bits::same, deflate_bits::written)]
+    #[uses(deflate_bits::same, deflate_bits::written, std::bytes::same_upto)]
     fn open_own(out: &mut Vec<u8>, w: u64, h: &deflate_head::Head) -> (r: u64)
         requires deflate_head::shaped(h), deflate_head::seven(h.code.lens.as_slice()), deflate_bits::written(out.as_slice(), w), w <= 1152921504606846976,
         ensures r == w + 3 + deflate_head::size(h), deflate_bits::written(out.as_slice(), r), deflate_bits::same(old(out).as_slice(), out.as_slice(), w), inflate_bits::low(out.as_slice(), w, 3) == 5, deflate_head::head_at(h, out.as_slice(), w + 3),
@@ -388,7 +388,7 @@ mod deflate {
     }
 
     #[effects(alloc)]
-    #[uses(deflate_bits::begins, deflate_bits::same, deflate_bits::written)]
+    #[uses(deflate_bits::same, deflate_bits::written, std::bytes::same_upto)]
     fn own_rest(out: &mut Vec<u8>, w: u64, h: &deflate_head::Head) -> (r: u64)
         requires deflate_head::shaped(h), deflate_head::seven(h.code.lens.as_slice()), deflate_bits::written(out.as_slice(), w + 3), w <= 1152921504606846976, inflate_bits::low(out.as_slice(), w, 3) == 5,
         ensures r == w + 3 + deflate_head::size(h), deflate_bits::written(out.as_slice(), r), deflate_bits::same(old(out).as_slice(), out.as_slice(), w), inflate_bits::low(out.as_slice(), w, 3) == 5, deflate_head::head_at(h, out.as_slice(), w + 3),
@@ -525,15 +525,15 @@ mod deflate {
     }
 
     #[effects(alloc)]
-    #[uses(deflate_bits::begins, deflate_bits::written, made, whole)]
+    #[uses(deflate_bits::written, made, std::bytes::same_upto, whole)]
     fn put_block(out: &mut Vec<u8>, d: &[u8], b: &Block) -> ()
         requires made(d, b), b.steps.len() <= d.len(), d.len() <= 4294967294, out.len() <= 144115188075855872,
-        ensures holds(out.as_slice(), old(out).len(), d, b), deflate_bits::written(out.as_slice(), end(old(out).len(), b)), deflate_bits::begins(old(out).as_slice(), out.as_slice(), old(out).len()), out.len() <= old(out).len() + 6 * d.len() + 640,
+        ensures holds(out.as_slice(), old(out).len(), d, b), deflate_bits::written(out.as_slice(), end(old(out).len(), b)), std::bytes::same_upto(out.as_slice(), old(out).as_slice(), old(out).len()), out.len() <= old(out).len() + 6 * d.len() + 640,
     {
         let j: usize = out.len();
         let mut w: u64 = open(out, d, b);
         for i in 0..b.steps.len()
-            invariant made(d, b), b.steps.len() <= d.len(), d.len() <= 4294967294, j == old(out).len(), j <= 144115188075855872, begun(out.as_slice(), w, j, b, i), deflate_bits::begins(old(out).as_slice(), out.as_slice(), j),
+            invariant made(d, b), b.steps.len() <= d.len(), d.len() <= 4294967294, j == old(out).len(), j <= 144115188075855872, begun(out.as_slice(), w, j, b, i), std::bytes::same_upto(out.as_slice(), old(out).as_slice(), j),
         {
             w = write(out, w, j, d, b, i);
         }
@@ -642,7 +642,7 @@ mod deflate {
     #[uses(at, begun, deflate_bits::same, deflate_bits::written, made, whole)]
     fn write(out: &mut Vec<u8>, w: u64, j: usize, d: &[u8], b: &Block, i: usize) -> (r: u64)
         requires made(d, b), i < b.steps.len(), begun(out.as_slice(), w, j, b, i), j <= 144115188075855872,
-        ensures begun(out.as_slice(), r, j, b, i + 1), deflate_bits::begins(old(out).as_slice(), out.as_slice(), j),
+        ensures begun(out.as_slice(), r, j, b, i + 1), std::bytes::same_upto(out.as_slice(), old(out).as_slice(), j),
     {
         proof {
             at_small(d, j, b, i);
