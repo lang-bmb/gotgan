@@ -551,6 +551,43 @@ if ! diff -r "$work/keep" "$work/again" >&2; then
     echo "FAIL gotgan add: something was written by a replacement that was refused" >&2
     failed=1
 fi
+# Two packages that ask for each other's new editions go in together, or neither does; so do three, unless in a circle.
+cp -r "$root/packages" "$work/pair"
+python3 - "$work/pair" <<'P'
+import json, sys
+def edit(name, version, deps):
+    path = f"{sys.argv[1]}/{name}/package.json"
+    d = json.load(open(path))
+    d["version"] = version
+    for dep, want in deps.items():
+        d["deps"]["packages"][dep] = {"path": f"../{dep}", "version": want}
+    json.dump(d, open(path, "w"), indent=2)
+edit("deflate", "0.9.0", {})
+edit("gzip", "0.9.0", {"deflate": "0.9"})
+P
+for n in deflate gzip; do
+    expect 0 '"command":"pack"' --package "$work/pair/$n" pack "$work/pair-$n.pkg"
+done
+python3 - "$work/pair/inflate/package.json" <<'P'
+import json, sys
+d = json.load(open(sys.argv[1]))
+d["deps"].setdefault("packages", {})["gzip"] = {"path": "../gzip", "version": "0.9"}
+json.dump(d, open(sys.argv[1], "w"), indent=2)
+P
+expect 0 '"command":"pack"' --package "$work/pair/inflate" pack "$work/pair-inflate.pkg"
+rm -rf "$work/keep" "$work/both"
+cp -r "$work/taker" "$work/both"
+expect 2 '`gzip` depends on `deflate`: it asks for 0.9 and there is .*in the same command' --package "$work/both" add "$work/pair-gzip.pkg"
+expect 2 '`gzip` depends on `deflate`: it asks for .* and there is 0.9.0; add both' --package "$work/both" add "$work/pair-deflate.pkg"
+expect 2 'two of the archives hold the package `gzip`' --package "$work/both" add "$work/pair-gzip.pkg" "$work/pair-gzip.pkg"
+expect 2 'in a circle' --package "$work/both" add "$work/pair-gzip.pkg" "$work/pair-deflate.pkg" "$work/pair-inflate.pkg"
+expect 2 '' --package "$work/both" add "$work/pair-gzip.pkg" "$work/pair-deflate.pkg" "$work/odd-none.pkg"
+if ! diff -r "$work/taker" "$work/both" >&2; then
+    echo "FAIL gotgan add: something was written by an add of several that was refused" >&2
+    failed=1
+fi
+expect 0 '"package":"deflate","version":"0.9.0"' --package "$work/both" add "$work/pair-gzip.pkg" "$work/pair-deflate.pkg"
+expect 0 '"package":"gzip","version":"0.9.0","was":"0.9.0"' --package "$work/both" add "$work/pair-deflate.pkg" "$work/pair-gzip.pkg"
 cp -r "$work/taker" "$work/bare"
 sed -i 's/, "sha256": "[0-9a-f]*"//g' "$work/bare/package.json"
 expect 2 'already, without a `sha256`' --package "$work/bare" add "$work/tar.pkg"
