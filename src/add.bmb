@@ -7,9 +7,6 @@ mod add {
     #[summary("What is left of an item without the directory that leads its name")]
     enum Left { Bad, Item(unpack::Item), Nothing }
 
-    #[summary("The package that is already in the place of the new one: its version, empty when there is none, and the paths of its files")]
-    struct Standing { version: String, files: Vec<String> }
-
     #[summary("A package that was read from an archive: the tar data, the items with their names below the package, what it declares, and the SHA-256 of the data")]
     #[invariant(sound)]
     struct Taken { data: Vec<u8>, items: Vec<unpack::Item>, pack: decl::Package, sum: String }
@@ -24,12 +21,15 @@ mod add {
                 Some(x) => { if has(all.as_slice(), x.pack.name.as_str()) { stop(text::cat3("two of the archives hold the package `", x.pack.name.as_str(), "`").as_str()); return 2; } all.push(x); },
             }
         }
+        if !resumed(dir) {
+            return 2;
+        }
         let file: String = text::cat2(dir, "/package.json");
         let mut t: Vec<u8> = match std::fs::read(file.as_str()) {
             Ok(b) => b,
             Err(e) => { stop(text::cat3(file.as_str(), ": ", e.message.as_str()).as_str()); return 2; },
         };
-        let mut there: Vec<Standing> = Vec::new();
+        let mut there: Vec<String> = Vec::new();
         for k in 0..all.len() {
             match judged(dir, p, all.as_slice(), k, t.as_slice()) {
                 Ok(l) => there.push(l),
@@ -46,18 +46,17 @@ mod add {
                 Err(why) => { stop(text::cat3(file.as_str(), ": ", why.as_str()).as_str()); return 2; },
             };
         }
-        for k in 0..all.len() {
-            if k >= there.len() || !put(dir, &all[k], &there[k]) {
+        if !staged(dir, all.as_slice(), there.as_slice(), t.as_slice()) || !swapped(dir, all.as_slice()) {
+            if resumed(dir) {
                 return 2;
             }
+            stop(text::cat3("the add is undone when `gotgan add` can move back what is in ", stage(dir).as_str(), ": run it again").as_str());
+            return 2;
         }
-        match std::fs::write(file.as_str(), t.as_slice()) {
-            Ok(u) => {},
-            Err(e) => { stop(text::cat3(file.as_str(), ": ", e.message.as_str()).as_str()); return 2; },
-        }
+        settled(dir, all.as_slice());
         for k in 0..all.len() {
             if k < there.len() {
-                tell(dir, &all[k], there[k].version.as_str());
+                tell(dir, &all[k], there[k].as_str());
             }
         }
         0
@@ -215,22 +214,6 @@ mod add {
         Err(why)
     }
 
-    #[summary("Takes away the directories between dir and the file path that was in them, from the inside out, up to the first that still holds something")]
-    #[effects(alloc, io)]
-    fn clear(dir: &str, path: &str) -> () {
-        let mut at: String = unpack::above(path);
-        for n in 0..32 {
-            if at.len() <= dir.len() {
-                return;
-            }
-            match std::fs::remove_dir(at.as_str()) {
-                Ok(u) => {},
-                Err(e) => { return; },
-            }
-            at = unpack::above(at.as_str());
-        }
-    }
-
     #[summary("The declaration of the package in dir")]
     #[effects(alloc, io, nondet)]
     fn declaration(dir: &str) -> Result<decl::Package, String> {
@@ -297,6 +280,25 @@ mod add {
         true
     }
 
+    #[summary("Takes away what is at path, with all that is in it; false after saying what stays")]
+    #[effects(alloc, io, nondet)]
+    fn erased(path: &str, depth: usize) -> bool
+        decreases depth,
+    {
+        match std::fs::remove_file(path) {
+            Ok(u) => { return true; },
+            Err(e) => {},
+        }
+        match std::fs::read_dir(path) {
+            Ok(names) => { if depth > 0 { for k in 0..names.len() { if !erased(text::cat3(path, "/", names[k].as_str()).as_str(), depth - 1) { return false; } } } },
+            Err(e) => {},
+        }
+        match std::fs::remove_dir(path) {
+            Ok(u) => true,
+            Err(e) => { stop(text::cat3(path, ": ", e.message.as_str()).as_str()); false },
+        }
+    }
+
     #[summary("A file below dir, whose name in the archive begins with lead, that is not among the items v; the cache and the build directory at the top are not looked into")]
     #[effects(alloc, io, nondet)]
     fn extra(dir: &str, lead: &str, v: &[tar_write::Item], depth: usize) -> Result<Option<String>, String>
@@ -347,13 +349,10 @@ mod add {
         false
     }
 
+    #[summary("The place of the package name in one of the directories of the stage")]
     #[effects(alloc)]
-    fn in_dir(dir: &str, names: &[String]) -> Vec<String> {
-        let mut v: Vec<String> = Vec::new();
-        for k in 0..names.len() {
-            v.push(text::cat3(dir, "/", names[k].as_str()));
-        }
-        v
+    fn in_stage(dir: &str, part: &str, name: &str) -> String {
+        text::cat4(stage(dir).as_str(), part, "/", name)
     }
 
     #[summary("The package in the archive: its names all begin with NAME-VERSION/, as its package.json says")]
@@ -381,9 +380,17 @@ mod add {
         Err(String::from("it is not a package: it has no NAME-VERSION/package.json that says so"))
     }
 
+    #[effects(alloc, io, nondet)]
+    fn is_there(path: &str) -> bool {
+        match std::fs::symlink_metadata(path) {
+            Ok(m) => true,
+            Err(e) => false,
+        }
+    }
+
     #[summary("What package k of all takes the place of, when p in dir can take it beside the others; else why not")]
     #[effects(alloc, io, nondet)]
-    fn judged(dir: &str, p: &decl::Package, all: &[Taken], k: usize, t: &[u8]) -> Result<Standing, String>
+    fn judged(dir: &str, p: &decl::Package, all: &[Taken], k: usize, t: &[u8]) -> Result<String, String>
         requires k < all.len(),
     {
         match unfit(dir, p, &all[k].pack, all) {
@@ -391,6 +398,14 @@ mod add {
             Some(why) => { return Err(why); },
         }
         standing(dir, p, &all[k].pack, t, all)
+    }
+
+    #[effects(alloc, io, nondet)]
+    fn keep(dir: &str, name: &str, part: &str) -> () {
+        let from: String = text::cat2(in_stage(dir, "/old", name).as_str(), part);
+        if is_there(from.as_str()) {
+            let done: bool = moved(from.as_str(), text::cat2(place(dir, name).as_str(), part).as_str());
+        }
     }
 
     #[summary("Whether the bytes of t from a on come after the name in the order of bytes")]
@@ -432,6 +447,15 @@ mod add {
         String::new()
     }
 
+    #[summary("Makes a directory; false after saying why not")]
+    #[effects(alloc, io)]
+    fn made(path: &str) -> bool {
+        match std::fs::create_dir_all(path) {
+            Ok(u) => true,
+            Err(e) => { stop(text::cat3(path, ": ", e.message.as_str()).as_str()); false },
+        }
+    }
+
     #[summary("MAJOR.MINOR of the version MAJOR.MINOR.PATCH")]
     #[effects(alloc)]
     fn minor(v: &str) -> String {
@@ -468,6 +492,15 @@ mod add {
         Some(text::cat2(why.as_str(), "; add one that it takes in the same command"))
     }
 
+    #[summary("Moves a file or a directory; false after saying why not")]
+    #[effects(alloc, io)]
+    fn moved(from: &str, to: &str) -> bool {
+        match std::fs::rename(from, to) {
+            Ok(u) => true,
+            Err(e) => { stop(text::cat3(to, ": ", e.message.as_str()).as_str()); false },
+        }
+    }
+
     #[summary("The text t of a package.json with the dependency on q added, taken from an archive whose tar data has the SHA-256 sum. It is read again, and refused when it does not say so")]
     #[effects(alloc)]
     fn named(t: &[u8], q: &decl::Package, sum: &str) -> Result<Vec<u8>, String> {
@@ -494,24 +527,10 @@ mod add {
         text::cat4(at, "  ", member, at)
     }
 
-    #[summary("Writes a package into its place, where the files of the one before it are taken away; false after saying what could not be written")]
-    #[effects(alloc, io, nondet)]
-    #[uses(sound)]
-    fn put(dir: &str, x: &Taken, there: &Standing) -> bool {
-        let target: String = text::cat3(dir, "/packages/", x.pack.name.as_str());
-        for k in 0..there.files.len() {
-            match std::fs::remove_file(there.files[k].as_str()) {
-                Ok(u) => {},
-                Err(e) => { stop(text::cat3(there.files[k].as_str(), ": ", e.message.as_str()).as_str()); return false; },
-            }
-        }
-        if !unpack::write(x.data.as_slice(), x.items.as_slice(), target.as_str()) {
-            return false;
-        }
-        for k in 0..there.files.len() {
-            clear(target.as_str(), there.files[k].as_str());
-        }
-        true
+    #[summary("The place of the package name")]
+    #[effects(alloc)]
+    fn place(dir: &str, name: &str) -> String {
+        text::cat3(dir, "/packages/", name)
     }
 
     #[summary("The sha256 that the text t of a package.json gives for its dependency name")]
@@ -529,18 +548,74 @@ mod add {
         d.string_value(t, s)
     }
 
+    #[summary("Undoes an add that did not come to its end, and takes its stage away; false after saying what could not be put back")]
+    #[effects(alloc, io, nondet)]
+    fn resumed(dir: &str) -> bool {
+        let at: String = stage(dir);
+        if !is_there(at.as_str()) {
+            return true;
+        }
+        if is_there(text::cat2(at.as_str(), "/package.json").as_str()) && (!undone(dir, "/fresh") || !undone(dir, "/old")) {
+            return false;
+        }
+        erased(at.as_str(), 64)
+    }
+
+    #[summary("After an add: the cache and the build directory of a package that was replaced go to the new one, and the stage is taken away. What stays of it the next add takes away")]
+    #[effects(alloc, io, nondet)]
+    fn settled(dir: &str, all: &[Taken]) -> () {
+        for k in 0..all.len() {
+            let name: String = all[k].pack.name.clone();
+            keep(dir, name.as_str(), "/.bmb-cache");
+            keep(dir, name.as_str(), "/target");
+        }
+        let gone: bool = erased(stage(dir).as_str(), 64);
+    }
+
     #[summary("Every item lies in the data")]
     spec fn sound(x: &Taken) -> bool {
         unpack::all_kept(x.data.as_slice(), x.items.as_slice())
     }
 
-    #[summary("The package that q takes the place of. An error when what is there is not what an archive gave: gotgan does not take away what someone wrote. The packages that depend on it and stay are asked whether they take q")]
+    #[summary("The directory that an add works in: `new` has the packages of the archives, `old` those they take the place of, `fresh` an empty directory for each that takes no place, and package.json is the new one. While that file is there the add is not done, and is undone")]
+    #[effects(alloc)]
+    fn stage(dir: &str) -> String {
+        text::cat2(dir, "/.gotgan-add")
+    }
+
+    #[summary("Writes everything that the add needs beside what is there, package.json last; false after saying what could not be written")]
+    #[effects(alloc, io)]
+    #[uses(sound)]
+    fn staged(dir: &str, all: &[Taken], there: &[String], t: &[u8]) -> bool {
+        if !made(text::cat2(stage(dir).as_str(), "/new").as_str()) || !made(text::cat2(stage(dir).as_str(), "/old").as_str()) {
+            return false;
+        }
+        for k in 0..all.len() {
+            if !unpack::write(all[k].data.as_slice(), all[k].items.as_slice(), in_stage(dir, "/new", all[k].pack.name.as_str()).as_str()) {
+                return false;
+            }
+            if k < there.len() && there[k].len() == 0 && !made(in_stage(dir, "/fresh", all[k].pack.name.as_str()).as_str()) {
+                return false;
+            }
+        }
+        if !made(text::cat2(dir, "/packages").as_str()) {
+            return false;
+        }
+        let file: String = text::cat2(stage(dir).as_str(), "/part.json");
+        match std::fs::write(file.as_str(), t) {
+            Ok(u) => {},
+            Err(e) => { stop(text::cat3(file.as_str(), ": ", e.message.as_str()).as_str()); return false; },
+        }
+        moved(file.as_str(), text::cat2(stage(dir).as_str(), "/package.json").as_str())
+    }
+
+    #[summary("The version of the package that q takes the place of, empty when there is none. An error when what is there is not what an archive gave: gotgan does not take away what someone wrote. The packages that depend on it and stay are asked whether they take q")]
     #[effects(alloc, io, nondet)]
-    fn standing(dir: &str, p: &decl::Package, q: &decl::Package, t: &[u8], all: &[Taken]) -> Result<Standing, String> {
+    fn standing(dir: &str, p: &decl::Package, q: &decl::Package, t: &[u8], all: &[Taken]) -> Result<String, String> {
         let place: String = text::cat2("packages/", q.name.as_str());
         let target: String = text::cat3(dir, "/", place.as_str());
         match decl::position(p.dep_names.as_slice(), q.name.as_str()) {
-            None => match std::fs::symlink_metadata(target.as_str()) { Ok(any) => { return Err(text::cat2(target.as_str(), " exists already")); }, Err(e) => { return Ok(Standing { version: String::new(), files: Vec::new() }); }, },
+            None => match std::fs::symlink_metadata(target.as_str()) { Ok(any) => { return Err(text::cat2(target.as_str(), " exists already")); }, Err(e) => { return Ok(String::new()); }, },
             Some(k) => { if k >= p.dep_paths.len() || p.dep_paths[k] != place { return Err(text::cat5("the package depends on `", q.name.as_str(), "` already, and not at `", place.as_str(), "`")); } },
         }
         let sum: String = match recorded(t, q.name.as_str()) {
@@ -571,8 +646,7 @@ mod add {
                 Some(m) => { if m < o.dep_wants.len() { match unmet(o.dep_wants[m].as_str(), q.version.as_str()) { None => {}, Some(why) => { return Err(text::cat5("`", o.name.as_str(), "` depends on `", q.name.as_str(), text::cat3("`: ", why.as_str(), "; add both in one command, in editions that take each other").as_str())); }, } } },
             }
         }
-        let files: Vec<String> = in_dir(target.as_str(), pack::files(target.as_str(), &before)?.as_slice());
-        Ok(Standing { version: before.version, files: files })
+        Ok(before.version)
     }
 
     #[summary("Says on standard error why gotgan add stops")]
@@ -588,6 +662,22 @@ mod add {
     {
         let h: [u8; 32] = std::sha256::digest(s);
         pack::hex(&h)
+    }
+
+    #[summary("Moves the packages to their places and package.json last, which ends the add; false after saying what could not be moved")]
+    #[effects(alloc, io, nondet)]
+    fn swapped(dir: &str, all: &[Taken]) -> bool {
+        for k in 0..all.len() {
+            let name: String = all[k].pack.name.clone();
+            let at: String = place(dir, name.as_str());
+            if is_there(at.as_str()) && !moved(at.as_str(), in_stage(dir, "/old", name.as_str()).as_str()) {
+                return false;
+            }
+            if !moved(in_stage(dir, "/new", name.as_str()).as_str(), at.as_str()) {
+                return false;
+            }
+        }
+        moved(text::cat2(stage(dir).as_str(), "/package.json").as_str(), text::cat2(dir, "/package.json").as_str())
     }
 
     #[summary("The package in an archive, nothing after saying why it is refused")]
@@ -621,6 +711,27 @@ mod add {
         text::put_str(&mut r, "sha256", x.sum.as_str());
         text::put_bool(&mut r, "ok", true);
         text::emit(r.as_str());
+    }
+
+    #[summary("Takes each package that is named in a part of the stage out of its place, when the new one stands there, and puts the old one back")]
+    #[effects(alloc, io, nondet)]
+    fn undone(dir: &str, part: &str) -> bool {
+        let names: Vec<String> = match std::fs::read_dir(text::cat2(stage(dir).as_str(), part).as_str()) {
+            Ok(l) => l,
+            Err(e) => { return part.len() == 6; },
+        };
+        for k in 0..names.len() {
+            let name: String = names[k].clone();
+            let at: String = place(dir, name.as_str());
+            let new: String = in_stage(dir, "/new", name.as_str());
+            if is_there(at.as_str()) && !is_there(new.as_str()) && !moved(at.as_str(), new.as_str()) {
+                return false;
+            }
+            if part.len() == 4 && !moved(in_stage(dir, part, name.as_str()).as_str(), at.as_str()) {
+                return false;
+            }
+        }
+        true
     }
 
     #[summary("Why the package p in dir cannot take the package q: q is the package itself, q has an executable, or a package that q depends on is neither among all nor beside it yet, or not in an edition that q takes")]

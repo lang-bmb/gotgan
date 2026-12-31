@@ -56,7 +56,8 @@
 #      and nothing is written. A dependency that came from an archive is
 #      replaced by another edition, but not when another package asks for the
 #      old one, when a file of it was changed or added, or when package.json
-#      has no sha256 for it (2).
+#      has no sha256 for it (2). One that fails at any of its calls leaves
+#      the old packages or the new ones (`scripts/faults.py`).
 # It runs on copies of this repository's files, so that every cache starts
 # empty; gotgan itself is proved with --no-cache.
 # Every line gotgan writes on standard output must be a JSON object. The
@@ -535,6 +536,24 @@ mkdir "$work/newer.want"
 tar -xzf "$work/newer-tar.pkg" -C "$work/newer.want" --strip-components=1
 if ! diff -r "$work/newer.want" "$work/again/packages/tar" >&2; then
     echo "FAIL gotgan add: a replaced package is not the archive's" >&2
+    failed=1
+fi
+# What was built of a package stays when it is replaced; and an add of which any
+# one call fails, or all from there on, or which is ended there, leaves the old
+# packages or the new ones, and can be run again.
+cp -r "$work/taker" "$work/built"
+mkdir "$work/built/packages/tar/target"
+echo built > "$work/built/packages/tar/target/file"
+expect 0 '"was":' --package "$work/built" add "$work/newer-tar.pkg"
+if [ "$(cat "$work/built/packages/tar/target/file")" != built ] || [ -e "$work/built/.gotgan-add" ]; then
+    echo "FAIL gotgan add: the build directory of a replaced package is gone, or the stage is not" >&2
+    failed=1
+fi
+cp -r "$fixtures/hex" "$work/first"
+expect 0 '"command":"add"' --package "$work/first" add "$work/tar.pkg"
+clang -shared -fPIC -O1 -o "$work/faults.so" "$root/tests/faults.c"
+if ! python3 "$root/scripts/faults.py" "$gotgan" "$work/faults.so" "$work" "$work/first" "$work/newer-tar.pkg" "$work/inflate.pkg" >&2; then
+    echo "FAIL gotgan add: an add that fails on its way leaves half a package" >&2
     failed=1
 fi
 rm -rf "$work/keep"
