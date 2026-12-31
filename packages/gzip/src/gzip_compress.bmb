@@ -22,7 +22,7 @@ mod gzip_compress {
 
     #[summary("Writes the checksum and the length behind the compressed data")]
     #[effects(alloc)]
-    #[uses(deflate::holds, deflate::read_as, deflate_bits::begins, deflate_bits::written, gzip_write::kept, gzip_write::plain, inflate::total, inflate::whole, inflate_bits::small, member_of)]
+    #[uses(deflate::holds, deflate::read_as, deflate_bits::written, gzip_write::kept, gzip_write::plain, inflate::total, inflate::whole, inflate_bits::small, member_of)]
     fn finish(out: &mut Vec<u8>, d: &[u8], a: &deflate::Block) -> ()
         requires out.len() <= 144115188075855872, gzip_write::plain(out.as_slice()), deflate::holds(out.as_slice(), 10, d, a), deflate_bits::written(out.as_slice(), deflate::end(10, a)),
         ensures member_of(out.as_slice(), d),
@@ -41,7 +41,7 @@ mod gzip_compress {
     }
 
     #[effects(alloc)]
-    #[uses(deflate::holds, deflate::read_as, deflate_bits::begins, deflate_bits::written, gzip_write::kept, gzip_write::plain, inflate::total, inflate::whole, inflate_bits::small, member_of)]
+    #[uses(deflate::holds, deflate::read_as, deflate_bits::written, gzip_write::kept, gzip_write::plain, inflate::total, inflate::whole, inflate_bits::small, member_of)]
     fn squeezed(d: &[u8]) -> (r: Vec<u8>)
         requires d.len() <= 4294967294,
         ensures member_of(r.as_slice(), d),
