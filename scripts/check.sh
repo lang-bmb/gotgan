@@ -45,7 +45,8 @@
 #  11. `gotgan pack` on the package hex and on gotgan itself: twice the same
 #      bytes, with the sha256 it states, which tar and `gotgan unpack` give
 #      back as the package's files; an archive that exists, a file that is
-#      missing and a name that is too long are refused (2). `include` adds the
+#      missing, one in a directory that cannot be read and a name that is
+#      too long are refused (2). `include` adds the
 #      files its patterns match and no hidden one; a pattern that cannot be
 #      read or matches nothing is refused (2);
 #  12. `gotgan add` on archives of this repository's packages: each lands in
@@ -461,6 +462,22 @@ expect 0 '"command":"pack"' --package "$work/more" pack "$work/more.crate"
 if [ "$(tar -tzf "$work/more.crate" | grep '\.md$' | grep -v ORIGIN | tr '\n' ' ')" != "hex-0.1.0/docs/a.md hex-0.1.0/docs/deep/d.md " ]; then
     echo "FAIL gotgan pack include: not the files the pattern matches" >&2
     failed=1
+fi
+# What cannot be looked at may hold a file that the pattern matches: it is not left out without a word.
+including '["docs/**/*.md"]'
+ln -s loop "$work/more/docs/loop"
+ln -s loop "$work/more/other/loop"
+ln -s nothing "$work/more/docs/gone"
+expect 2 'docs/loop: ' --package "$work/more" pack "$work/loop.crate"
+rm "$work/more/docs/loop"
+expect 0 '"command":"pack"' --package "$work/more" pack "$work/loop.crate"
+ln -s nothing "$work/more/docs/gone.md"
+expect 2 'docs/gone.md: No such file' --package "$work/more" pack "$work/gone.crate"
+rm "$work/more/docs/gone.md"
+if [ "$(id -u)" != 0 ]; then
+    chmod 000 "$work/more/docs/deep"
+    expect 2 'docs/deep/: ' --package "$work/more" pack "$work/shut.crate"
+    chmod 700 "$work/more/docs/deep"
 fi
 including '["docs/*.md", "other/*.txt"]'
 expect 2 'no file matches `other/\*.txt`' --package "$work/more" pack "$work/none.crate"

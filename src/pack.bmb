@@ -188,7 +188,7 @@ mod pack {
         eprint_str(text::cat3("gotgan: pack: ", why, "\n").as_str());
     }
 
-    #[summary("Adds the files under the directory at of dir (empty for dir itself) whose names in dir match g, and tells whether there is one. A directory that no name beginning with lead passes through is not read; one more than depth deep is an error")]
+    #[summary("Adds the files under the directory at of dir (empty for dir itself) whose names in dir match g, and tells whether there is one. A directory that no name beginning with lead passes through is not read; one more than depth deep is an error, and so is one that cannot be read: what is left out is never left out without a word")]
     #[effects(alloc, io, nondet)]
     fn walk(dir: &str, at: &str, g: &glob::Pattern, lead: &str, depth: usize, v: &mut Vec<String>) -> Result<bool, String>
         requires glob::good(g),
@@ -207,9 +207,23 @@ mod pack {
             let name: String = text::cat2(at, names[k].as_str());
             let within: String = text::cat2(name.as_str(), "/");
             let full: String = text::cat3(dir, "/", name.as_str());
-            match std::fs::read_dir(full.as_str()) {
-                Ok(l) => { if begins(lead, within.as_str()) || begins(within.as_str(), lead) { if depth == 0 { return Err(text::cat2(full.as_str(), ": more than 32 directories deep")); } if walk(dir, within.as_str(), g, lead, depth - 1, v)? { any = true; } } },
-                Err(e) => { if glob::matches_with(g, name.as_str(), &o) { add(v, name.clone()); any = true; } },
+            let below: bool = begins(lead, within.as_str()) || begins(within.as_str(), lead);
+            let inner: bool = match std::fs::metadata(full.as_str()) {
+                Ok(m) => m.is_dir,
+                Err(e) => { if below && e.code != 2 || glob::matches_with(g, name.as_str(), &o) { return Err(text::cat3(full.as_str(), ": ", e.message.as_str())); } false },
+            };
+            if !inner {
+                if glob::matches_with(g, name.as_str(), &o) {
+                    add(v, name.clone());
+                    any = true;
+                }
+            } else if below {
+                if depth == 0 {
+                    return Err(text::cat2(full.as_str(), ": more than 32 directories deep"));
+                }
+                if walk(dir, within.as_str(), g, lead, depth - 1, v)? {
+                    any = true;
+                }
             }
         }
         Ok(any)
