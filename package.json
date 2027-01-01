@@ -9,7 +9,7 @@
     "packages": {
       "deflate": { "path": "packages/deflate", "version": "0.3", "sha256": "58fba1574fa7871d2c703d6a9f63931d66b441163e9c35d0880650702c5d50da" },
       "glob": { "path": "packages/glob", "version": "0.2", "sha256": "8600957545423c218318684a89857b954615d411d84edb6b7ff9f66c4abcc68f" },
-      "gzip": { "path": "packages/gzip", "version": "0.2", "sha256": "ca23ed784264a84aa8328fa711041ed66bb27a2b0f331feec782c6ce7c3d539d" },
+      "gzip": { "path": "packages/gzip", "version": "0.2", "sha256": "d1bb155bc6718d0a483b8a5a407f1f40a92edfd5bb7921b25d1ea4754cc65931" },
       "inflate": { "path": "packages/inflate", "version": "0.1", "sha256": "0e25261843392b9ac1783346121a49ea3d81083456c4ef708a57559923ef840d" },
       "lexopt": { "path": "packages/lexopt", "version": "0.1", "sha256": "db4145e7779a13e03cf81ccd04b47901abbdf943bcb0717625b8ecbf8bbf1f43" },
       "semver": { "path": "packages/semver", "version": "0.1", "sha256": "8fc3479cf93e8b31c6f1333738c04de93e02bc5a6072956d098c32f8504d405a" },

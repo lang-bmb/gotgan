@@ -1,11 +1,11 @@
 #[summary("Writing compressed gzip data in memory, proved to be read back by the units gzip and inflate as what was put in")]
 mod gzip_compress {
-    #[summary("The data d as one gzip member: compressed, or in stored blocks when that is shorter. The same data always gives the same bytes")]
+    #[summary("The data d as one gzip member: compressed, or in stored blocks when that is shorter. The header says nothing (no time, no name, no system), and the same data always gives the same bytes")]
     #[effects(alloc)]
     #[uses(gzip_write::count)]
     fn compress(d: &[u8]) -> (r: Vec<u8>)
         requires d.len() <= 4294967294,
-        ensures member_of(r.as_slice(), d), r.len() <= 18 + 5 * gzip_write::count(d.len()) + d.len(),
+        ensures member_of(r.as_slice(), d), gzip_write::plain(r.as_slice()), r.len() <= 18 + 5 * gzip_write::count(d.len()) + d.len(),
     {
         let out: Vec<u8> = squeezed(d);
         let m: usize = if d.len() == 0 {
@@ -25,7 +25,7 @@ mod gzip_compress {
     #[uses(deflate::holds, deflate::read_as, deflate_bits::written, gzip_write::kept, gzip_write::plain, inflate::total, inflate::whole, inflate_bits::small, member_of)]
     fn finish(out: &mut Vec<u8>, d: &[u8], a: &deflate::Block) -> ()
         requires out.len() <= 144115188075855872, gzip_write::plain(out.as_slice()), deflate::holds(out.as_slice(), 10, d, a), deflate_bits::written(out.as_slice(), deflate::end(10, a)),
-        ensures member_of(out.as_slice(), d),
+        ensures member_of(out.as_slice(), d), gzip_write::plain(out.as_slice()),
     {
         gzip_write::put_seal(out, d);
         proof {
@@ -44,7 +44,7 @@ mod gzip_compress {
     #[uses(deflate::holds, deflate::read_as, deflate_bits::written, gzip_write::kept, gzip_write::plain, inflate::total, inflate::whole, inflate_bits::small, member_of)]
     fn squeezed(d: &[u8]) -> (r: Vec<u8>)
         requires d.len() <= 4294967294,
-        ensures member_of(r.as_slice(), d),
+        ensures member_of(r.as_slice(), d), gzip_write::plain(r.as_slice()),
     {
         let mut out: Vec<u8> = gzip_write::head();
         let a: deflate::Block = deflate::append(&mut out, d);
@@ -56,7 +56,7 @@ mod gzip_compress {
     #[uses(gzip_write::bit_of, gzip_write::read_as, gzip_write::wrapped, inflate::whole, member_of)]
     fn stored(d: &[u8]) -> (r: Vec<u8>)
         requires d.len() <= 4294967294,
-        ensures member_of(r.as_slice(), d), r.len() == 18 + 5 * gzip_write::count(d.len()) + d.len(),
+        ensures member_of(r.as_slice(), d), gzip_write::plain(r.as_slice()), r.len() == 18 + 5 * gzip_write::count(d.len()) + d.len(),
     {
         let out: Vec<u8> = gzip_write::wrap(d);
         proof {
