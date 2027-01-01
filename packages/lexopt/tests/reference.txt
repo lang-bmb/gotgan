@@ -1,0 +1,102 @@
+# Command lines drawn at random, with the answers of the origin (lexopt 0.3.2).
+# Made by tests/reference; the same format as cases.txt.
+|v\x1f\x1f\x1f\x1e|=\n=\n=\n!\n\x1e
+|nv\x1f\x1f-a-\xc3\xa9=\x1f--name\x1f-a=\x1e|:\n=-a-\xc3\xa9=\n=--name\n=-a=\n!\n\x1e
+|nnu\x1f\x1f\x1e|:\n:\n.\n\x1e
+|nnun\x1f--\x1f-=-\xc3\xa9=\x1f\x1f=\x1e|:-=-\xc3\xa9=\n:\n~unexpected argument "="\n.\n\x1e
+|nuovu\x1f-a=\x1f\x1e|-a\n~unexpected argument for option '-a': ""\n0\n=\n.\n\x1e
+|nnou\x1f-ab\x1f-a\x1e|-a\n-b\n0\n~invalid option '-a'\n.\n\x1e
+|nooonv\x1f-\xc3\xa9=\x1f--name\xc3\xa9\x1f--n=\x1f-\xc3\xa9=\x1f\xe6\x97\xa5\x1e|-\xc3\xa9\n=\n0\n0\n+name\xc3\xa9\n=--n=\n=-\xc3\xa9=\n=\xe6\x97\xa5\n!--name\xc3\xa9\n\x1e
+|novnv\x1f--name\x1f---\x1f=\x1e|+name\n0\n=---\n:=\n!--name\n\x1e
+|on\x1f \x1f\x1f--n=\x1f-=---\x1f-\xc3\xa9=\x1e|0\n: \n:\n+n\n?--n\n \n-=\n--\n--\n--\n-\xc3\xa9\n?-\xc3\xa9\n \n.\n\x1e
+|o\x1f\x1f-\xc3\xa9=v=1\x1f\xe6\x97\xa5a\x1f\xc3\xa9\x1f-\x1e|0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n\x1e
+|uvnvn\x1f\x1f\x1f\x1e|~unexpected argument ""\n=\n:\n!\n\x1e
+|nn\x1f\x1f\x1f--=x=\x1f-\xc3\xa9=bb\x1e|:\n:\n+\n?--\n x=\n-\xc3\xa9\n?-\xc3\xa9\n bb\n.\n\x1e
+|nvnnvu\x1f-a\x1f-a\x1f-ab\x1f---\x1e|-a\n=-a\n-a\n-b\n=---\n.\n\x1e
+|nnnn\x1f\x1f-\xc3\xa9=--name\x1e|:\n-\xc3\xa9\n?-\xc3\xa9\n --name\n.\n\x1e
+|nn\x1f\x1f--namev=1\x1e|:\n+namev\n?--namev\n 1\n.\n\x1e
+|nnvnov\x1f--name\x1f--=x-a=1-a\x1f\x1f\x1e|+name\n+\n=x-a=1-a\n:\n0\n=\n!--\n\x1e
+|nnnnnu\x1f\x1fa--\x1f\xe6\x97\xa5\x1fa--name-a\x1f-\xc3\xa9=\x1e|:\n:a--\n:\xe6\x97\xa5\n:a--name-a\n-\xc3\xa9\n~unexpected argument for option '-\xc3\xa9': ""\n.\n\x1e
+|nnnn\x1f=\x1f-\xc3\xa9=\x1f\x1e|:=\n-\xc3\xa9\n?-\xc3\xa9\n \n:\n.\n\x1e
+|o\x1f-=--name\x1f-a=1\x1f--=x\x1f--n=\x1e|0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n\x1e
+|n\x1f\x1fv=1\x1f-=-a=1\x1e|:\n:v=1\n-=\n--\n-a\n?-a\n 1\n.\n\x1e
+|nv\x1f--\xe6\x97\xa5\x1f\x1f\x1f--=x---\x1f---\xc3\xa9--\x1e|+\xe6\x97\xa5\n=\n=\n=--=x---\n=---\xc3\xa9--\n!--\xe6\x97\xa5\n\x1e
+|unnnvn\x1f-- \x1f\x1f-a=\x1f---\xe6\x97\xa5\x1e|~invalid option '-- '\n:\n-a\n?-a\n \n=---\xe6\x97\xa5\n.\n\x1e
+|noo\x1fv=1\x1fb\x1e|:v=1\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n\x1e
+|vvnn\x1f---\x1fb\x1f=\x1f-ab\x1e|=---\n=b\n:=\n-a\n-b\n.\n\x1e
+|nnu\x1f \x1f-----\xc3\xa9=\x1fa\x1fv=1\x1e|: \n+---\xc3\xa9\n~unexpected argument for option '-----\xc3\xa9': ""\n~unexpected argument "a"\n~unexpected argument "v=1"\n.\n\x1e
+|n\x1fbv=1\x1f \x1f\xe6\x97\xa5\x1fv=1\x1f--=xv=1\x1e|:bv=1\n: \n:\xe6\x97\xa5\n:v=1\n+\n?--\n xv=1\n.\n\x1e
+|n\x1fv=1\x1f\x1f\x1fb\x1fv=1\xc3\xa9\x1e|:v=1\n:\n:\n:b\n:v=1\xc3\xa9\n.\n\x1e
+|vnnnn\x1f--\x1f-a\x1e|=--\n-a\n.\n\x1e
+|nonnuv\x1fb--name\x1f\xc3\xa9\xc3\xa9-a=1\x1f\x1e|:b--name\n0\n:\xc3\xa9\xc3\xa9-a=1\n:\n.\n\x1e
+|on\x1f--namev=1\xc3\xa9\x1fa--n=--\x1f--=x--name-a\x1e|0\n+namev\n?--namev\n 1\xc3\xa9\n:a--n=--\n+\n?--\n x--name-a\n.\n\x1e
+|nnnnun\x1f---\x1f-\xc3\xa9=\x1e|+-\n-\xc3\xa9\n?-\xc3\xa9\n \n.\n\x1e
+|v\x1f\xe6\x97\xa5\x1f \x1fa--n=\x1e|=\xe6\x97\xa5\n= \n=a--n=\n!\n\x1e
+|uvooo\x1f-a-ab\x1f=\x1f\xe6\x97\xa5 \x1fa\x1f---\x1e|~invalid option '-a'\n=-ab\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n\x1e
+|onn\x1f-\xc3\xa9=\x1f-a\x1f--n=\x1e|0\n-\xc3\xa9\n?-\xc3\xa9\n \n-a\n+n\n?--n\n \n.\n\x1e
+|onvvnn\x1f-\x1f-a=1\x1f-a= \xe6\x97\xa5\x1f-=\x1e|0\n:-\n=-a=1\n=-a= \xe6\x97\xa5\n-=\n.\n\x1e
+|onvn\x1f=\x1f---\x1f \xe6\x97\xa5\x1f\x1f--name--name\x1e|0\n:=\n=---\n: \xe6\x97\xa5\n:\n+name--name\n.\n\x1e
+|novn\x1f--n=--=x\x1f--name\x1f-\x1fa-a=1--name\x1f---\x1e|+n\n=--=x\n=--name\n:-\n:a-a=1--name\n+-\n.\n\x1e
+|nuno\x1f \xe6\x97\xa5\x1f-= ---\x1f-\xc3\xa9=\x1f\xc3\xa9\x1e|: \xe6\x97\xa5\n~invalid option '-='\n- \n=---\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n\x1e
+|unnnun\x1f---\x1f--name\x1f-=\x1f\x1f--name\x1e|~invalid option '---'\n+name\n-=\n:\n~invalid option '--name'\n.\n\x1e
+|nn\x1fb-a\x1f\x1f-a=1\x1e|:b-a\n:\n-a\n?-a\n 1\n.\n\x1e
+|un\x1f-a=--a=\x1f--=x\x1f\x1e|~invalid option '-a'\n?-a\n --a=\n+\n?--\n x\n:\n.\n\x1e
+|nun\x1f-\xc3\xa9= \x1f--=x\x1fv=1\x1e|-\xc3\xa9\n~unexpected argument for option '-\xc3\xa9': " "\n+\n?--\n x\n:v=1\n.\n\x1e
+|nnnn\x1f--n=\xc3\xa9\x1f-=b \x1f---n=\x1f-a=-\x1f\x1e|+n\n?--n\n \xc3\xa9\n-=\n-b\n- \n+-n\n?---n\n \n-a\n?-a\n -\n:\n.\n\x1e
+|nnunnn\x1f\xe6\x97\xa5\x1f-=\x1e|:\xe6\x97\xa5\n-=\n.\n\x1e
+|nun\x1f-a=1v=1=\x1f-\x1e|-a\n~unexpected argument for option '-a': "1v=1="\n:-\n.\n\x1e
+|vnnnon\x1f\x1f---name-a\x1f- b\x1fb\x1fa\x1e|=\n+-name-a\n- \n-b\n0\n:b\n:a\n.\n\x1e
+|nnonu\x1f \x1fa\xc3\xa9\x1e|: \n:a\xc3\xa9\n0\n.\n\x1e
+|nvn\x1f--n=--n=\x1f-a=\x1e|+n\n=--n=\n-a\n?-a\n \n.\n\x1e
+|ouonn\x1f a\x1f-a=---ab\x1f-a=1-ab\x1f\x1f\xe6\x97\xa5-\x1e|0\n~unexpected argument " a"\n0\n-a\n?-a\n ---ab\n-a\n?-a\n 1-ab\n:\n:\xe6\x97\xa5-\n.\n\x1e
+|unnn\x1f-=b\x1f\xc3\xa9\x1e|~invalid option '-='\n-b\n:\xc3\xa9\n.\n\x1e
+|vonvuv\x1f-a=1\x1f-a=v=1\xe6\x97\xa5\x1f--name=v=1\x1e|=-a=1\n0\n-a\n=v=1\xe6\x97\xa5\n~invalid option '--name'\n=v=1\n!--name\n\x1e
+|nunv\x1f--n=\xe6\x97\xa5\x1f\x1f\xe6\x97\xa5\x1f--=x\x1e|+n\n~unexpected argument for option '--n': "\xe6\x97\xa5"\n:\n=\xe6\x97\xa5\n=--=x\n!--n\n\x1e
+|nu\x1fv=1\x1fv=1-\xc3\xa9=\x1e|:v=1\n~unexpected argument "v=1-\xc3\xa9="\n.\n\x1e
+|on\x1f--name--=x\x1f--=x-=\x1f-=\x1e|0\n+name--\n?--name--\n x\n+\n?--\n x-=\n-=\n.\n\x1e
+|nvv\x1f-\xc3\xa9=\x1f-ab\x1e|-\xc3\xa9\n=\n=-ab\n!-\xc3\xa9\n\x1e
+|nnnnnn\x1f\xe6\x97\xa5\x1f\x1f-\xc3\xa9=\xc3\xa9\x1f-a\x1f--=xv=1\x1e|:\xe6\x97\xa5\n:\n-\xc3\xa9\n?-\xc3\xa9\n \xc3\xa9\n-a\n+\n?--\n xv=1\n.\n\x1e
+|nnn\x1fbv=1\x1f\x1f\x1fb\x1f--=xa\x1e|:bv=1\n:\n:\n:b\n+\n?--\n xa\n.\n\x1e
+|v\x1f--=x\x1f\xe6\x97\xa5\x1e|=--=x\n=\xe6\x97\xa5\n!\n\x1e
+|nn\x1f\x1f=--n=--=x\x1f\x1e|:\n:=--n=--=x\n:\n.\n\x1e
+|oonnn\x1f=\x1fa\x1f-a=1 \x1f --name\x1e|0\n0\n:=\n:a\n-a\n?-a\n 1 \n: --name\n.\n\x1e
+|nnnnu\x1f\x1f --\x1fa-a\x1f-av=1\x1e|:\n: --\n:a-a\n-a\n~invalid option '-v'\n~unexpected argument for option '-v': "1"\n.\n\x1e
+|novn\x1f\x1f\x1e|:\n0\n=\n.\n\x1e
+|unnnvn\x1fv=1\x1fb=--\x1f\x1f-a=\x1fa\x1e|~unexpected argument "v=1"\n:b=--\n:\n-a\n=\n:a\n.\n\x1e
+|onon\x1f-\xc3\xa9=--=x\x1f=\x1e|0\n-\xc3\xa9\n=--=x\n:=\n.\n\x1e
+|nnonv\x1f\x1f\x1e|:\n:\n0\n.\n\x1e
+|ou\x1f-v=1\x1f--\xc3\xa9\x1f---\x1f-=v=1\x1e|0\n~invalid option '-v'\n~unexpected argument for option '-v': "1"\n~invalid option '--\xc3\xa9'\n~invalid option '---'\n~invalid option '-='\n~invalid option '-v'\n~unexpected argument for option '-v': "1"\n.\n\x1e
+|vn\x1f--=x=--=x\x1f-a=1\x1f\xe6\x97\xa5\x1fa\xc3\xa9\x1f-a=1\x1e|=--=x=--=x\n-a\n?-a\n 1\n:\xe6\x97\xa5\n:a\xc3\xa9\n-a\n?-a\n 1\n.\n\x1e
+|nnonuu\x1f\x1f=\x1fv=1\x1fa\x1e|:\n:=\n0\n:v=1\n~unexpected argument "a"\n.\n\x1e
+|uvun\x1f-\xc3\xa9=-=-a=1\x1f\x1f---\x1f \x1f--=x-=--\x1e|~invalid option '-\xc3\xa9'\n=-=-a=1\n~unexpected argument ""\n+-\n: \n+\n?--\n x-=--\n.\n\x1e
+|noun\x1f---\x1fv=1-a=1\x1f--=x--=x--name\x1e|+-\n0\n~unexpected argument "v=1-a=1"\n+\n?--\n x--=x--name\n.\n\x1e
+|vnnn\x1fb=\x1f-a=1\x1f---\x1f-\x1e|=b=\n-a\n?-a\n 1\n+-\n:-\n.\n\x1e
+|onu\x1f--=xb\x1f-\xc3\xa9=\x1f-ab\x1f-\xc3\xa9=\x1e|0\n+\n~unexpected argument for option '--': "xb"\n~invalid option '-\xc3\xa9'\n~unexpected argument for option '-\xc3\xa9': ""\n~invalid option '-a'\n~invalid option '-b'\n~invalid option '-\xc3\xa9'\n~unexpected argument for option '-\xc3\xa9': ""\n.\n\x1e
+|nnnun\x1f-a=\x1f--name\x1f-a=1--\xe6\x97\xa5\x1f--=x--n=\x1fb\x1e|-a\n?-a\n \n+name\n~invalid option '-a'\n?-a\n 1--\xe6\x97\xa5\n+\n?--\n x--n=\n:b\n.\n\x1e
+|nnvv\x1fa-=a\x1f-=-\x1e|:a-=a\n-=\n=-\n!-=\n\x1e
+|nnuonn\x1fv=1\xe6\x97\xa5 \x1f--n==\x1f\xe6\x97\xa5-\xc3\xa9=--n=\x1e|:v=1\xe6\x97\xa5 \n+n\n~unexpected argument for option '--n': "="\n0\n:\xe6\x97\xa5-\xc3\xa9=--n=\n.\n\x1e
+|oou\x1f-\xc3\xa9=-- \x1f\x1f\x1e|0\n0\n~invalid option '-\xc3\xa9'\n~unexpected argument for option '-\xc3\xa9': "-- "\n~unexpected argument ""\n~unexpected argument ""\n.\n\x1e
+|on\x1f\x1fa-=\xc3\xa9\x1f-\x1e|0\n:\n:a-=\xc3\xa9\n:-\n.\n\x1e
+|unvon\x1fb--name\x1fv=1\x1fv=1\x1e|~unexpected argument "b--name"\n:v=1\n=v=1\n0\n.\n\x1e
+|nvno\x1fv=1-=\x1f-a--n=\x1f--=xa--name\x1e|:v=1-=\n=-a--n=\n+\n=xa--name\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n\x1e
+|vnvn\x1f-\x1f--n=v=1-\x1f-- \x1f--=x\x1f--name -ab\x1e|=-\n+n\n=v=1-\n+ \n+\n?--\n x\n+name -ab\n.\n\x1e
+|on\x1fb\x1fa--\x1f-=\x1f\x1e|0\n:b\n:a--\n-=\n:\n.\n\x1e
+|nonnn\x1f-a=1\xc3\xa9\x1fb\x1e|-a\n=1\xc3\xa9\n:b\n.\n\x1e
+|nnun\x1f--n=-\xc3\xa9=\x1f=\x1f--n=-v=1\x1fa-=\x1fv=1\x1e|+n\n?--n\n -\xc3\xa9=\n~unexpected argument "="\n+n\n?--n\n -v=1\n:a-=\n:v=1\n.\n\x1e
+|nuonn\x1f--=x\x1f\x1f-\xc3\xa9=\xe6\x97\xa5\x1f--name=\x1f-=\x1e|+\n~unexpected argument for option '--': "x"\n0\n:\n-\xc3\xa9\n?-\xc3\xa9\n \xe6\x97\xa5\n+name\n?--name\n \n-=\n.\n\x1e
+|nnnnnn\x1f\x1f\x1f-\xc3\xa9=\x1e|:\n:\n-\xc3\xa9\n?-\xc3\xa9\n \n.\n\x1e
+|nn\x1f-\xc3\xa9=-a=1\x1fb-a=1\x1e|-\xc3\xa9\n?-\xc3\xa9\n -a=1\n:b-a=1\n.\n\x1e
+|nnnnnu\x1f\x1f-ab-\xc3\xa9=\x1e|:\n-a\n-b\n--\n-\xc3\xa9\n~unexpected argument for option '-\xc3\xa9': ""\n.\n\x1e
+|nnnnnn\x1f\x1f-a \x1f\x1e|:\n-a\n- \n:\n.\n\x1e
+|u\x1fb\x1f-a=-a=\x1e|~unexpected argument "b"\n~invalid option '-a'\n~unexpected argument for option '-a': "-a="\n.\n\x1e
+|nnunn\x1f\xc3\xa9\x1f\x1f-b\x1f\x1e|:\xc3\xa9\n:\n~invalid option '-b'\n:\n.\n\x1e
+|uun\x1f-\x1fv=1\x1f\x1f-a=1\x1e|~unexpected argument "-"\n~unexpected argument "v=1"\n:\n-a\n?-a\n 1\n.\n\x1e
+|nonnn\x1f-a=a\x1f---\x1e|-a\n=a\n+-\n.\n\x1e
+|vn\x1f----=\x1f---\x1f--n=\x1fa\x1f-=\x1e|=----=\n+-\n+n\n?--n\n \n:a\n-=\n.\n\x1e
+|n\x1fb=\x1fv=1\x1e|:b=\n:v=1\n.\n\x1e
+|ovvon\x1f---\x1f---\x1f-a=1a\x1e|0\n=---\n=---\n0\n-a\n?-a\n 1a\n.\n\x1e
+|nuoouv\x1f-a-a=1-=\x1f-a=1\x1f-=\x1f-a=1\x1fa\xe6\x97\xa5\x1e|-a\n~invalid option '--'\n=a=1-=\n0\n~invalid option '-a'\n=1\n=-=\n=-a=1\n=a\xe6\x97\xa5\n!-a\n\x1e
+|onunvn\x1f-\xc3\xa9=\xe6\x97\xa5\x1fa-a=1\x1f-a=1\x1f-- \x1e|0\n-\xc3\xa9\n~unexpected argument for option '-\xc3\xa9': "\xe6\x97\xa5"\n:a-a=1\n=-a=1\n+ \n.\n\x1e
+|nnv\x1fb\x1f--=x--name\x1fa-ab-\xc3\xa9=\x1fa\x1e|:b\n+\n=x--name\n=a-ab-\xc3\xa9=\n=a\n!--\n\x1e
+|vnu\x1f-\xc3\xa9=  \x1f-\xc3\xa9=-\x1fv=1-\x1e|=-\xc3\xa9=  \n-\xc3\xa9\n~unexpected argument for option '-\xc3\xa9': "-"\n~unexpected argument "v=1-"\n.\n\x1e
+|no\x1f-ab\x1f\x1e|-a\n=b\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n\x1e

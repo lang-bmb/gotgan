@@ -1,0 +1,105 @@
+#[summary("Reads asks, each up to a byte 30, and answers each. An ask is a plan and the arguments, a byte 31 before each: `n` asks for the next one, `v` for a value, `o` for one that may be there, `u` for what is said when the next one is not known. The last letter of the plan goes on to the end")]
+mod driver {
+    #[summary("Does what the letter `k` of the plan asks for; false at the end")]
+    #[effects(alloc)]
+    fn act(out: &mut Vec<u8>, p: &mut lexopt::Parser, k: u8) -> (more: bool) {
+        if k == b'v' {
+            match lexopt::value(p) {
+                Ok(v) => { say(out, b'=', v.as_str()); },
+                Err(e) => { fault(out, e); return false; },
+            }
+            return true;
+        }
+        if k == b'o' {
+            match lexopt::optional_value(p) {
+                None => { say(out, b'0', ""); },
+                Some(w) => { say(out, b'=', w.as_str()); },
+            }
+            return true;
+        }
+        match lexopt::next(p) {
+            Ok(a) => { match a { None => { say(out, b'.', ""); return false; }, Some(g) => { if k == b'u' { let m: String = lexopt::message(&lexopt::unexpected(g)); say(out, b'~', m.as_str()); return true; } match g { lexopt::Arg::Short(c) => { let mut s: String = String::new(); s.push(c); say(out, b'-', s.as_str()); }, lexopt::Arg::Long(n) => { say(out, b'+', n.as_str()); }, lexopt::Arg::Value(t) => { say(out, b':', t.as_str()); }, } }, } },
+            Err(f) => { if k == b'u' { let m1: String = lexopt::message(&f); say(out, b'~', m1.as_str()); } else { fault(out, f); } },
+        }
+        true
+    }
+
+    #[effects(alloc)]
+    fn fault(out: &mut Vec<u8>, e: lexopt::Error) -> () {
+        match e {
+            lexopt::Error::Extra(x) => { say(out, b'?', x.as_str()); },
+            lexopt::Error::Invalid(y) => { say(out, b'?', y.as_str()); },
+            lexopt::Error::Missing(o) => { say(out, b'!', o.as_str()); },
+            lexopt::Error::Unexpected(o1, v) => { say(out, b'?', o1.as_str()); say(out, b' ', v.as_str()); },
+        }
+    }
+
+    #[effects(alloc, io, nondet)]
+    fn main() -> () {
+        let mut s: Vec<u8> = Vec::new();
+        match std::io::read_to_end(&mut s) {
+            Ok(n) => {},
+            Err(e) => { std::process::exit(2); },
+        }
+        let mut out: Vec<u8> = Vec::new();
+        let mut a: usize = 0;
+        for i in 0..s.len()
+            invariant a <= i,
+        {
+            if s[i] == 30 {
+                one(&mut out, &s[a..i]);
+                out.push(30);
+                a = i + 1;
+            }
+        }
+        print_bytes(out.as_slice());
+    }
+
+    #[effects(alloc)]
+    fn one(out: &mut Vec<u8>, s: &[u8]) -> () {
+        let mut args: Vec<String> = Vec::new();
+        let mut plan: usize = s.len();
+        let mut a: usize = 0;
+        for i in 0..s.len() + 1
+            invariant a <= i, plan <= s.len(),
+        {
+            if i == s.len() || s[i] == 31 {
+                if plan == s.len() && a == 0 {
+                    plan = i;
+                } else {
+                    args.push(text(s, a, i));
+                }
+                a = i + 1;
+            }
+        }
+        let mut p: lexopt::Parser = lexopt::from_args(args);
+        for step in 0..s.len() + 200 {
+            let k: u8 = if step < plan {
+                s[step]
+            } else if plan > 0 {
+                s[plan - 1]
+            } else {
+                b'n'
+            };
+            if !act(out, &mut p, k) {
+                return;
+            }
+        }
+    }
+
+    #[effects(alloc)]
+    fn say(out: &mut Vec<u8>, k: u8, s: &str) -> () {
+        out.push(k);
+        out.extend_from_slice(s.as_bytes());
+        out.push(b'\n');
+    }
+
+    #[effects(alloc)]
+    fn text(s: &[u8], a: usize, b: usize) -> String
+        requires a <= b, b <= s.len(),
+    {
+        let mut v: Vec<u8> = Vec::new();
+        v.extend_from_slice(&s[a..b]);
+        std::utf8::from_utf8_lossy(v.as_slice())
+    }
+}

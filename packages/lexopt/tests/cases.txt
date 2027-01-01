@@ -1,0 +1,53 @@
+# Test cases of the lexopt package, kept as data, in gotgan's case format.
+#
+# One case per line: ARGS|STDIN|STDOUT. STDIN is an ask for tests/driver.bmb: a plan and the arguments,
+# a byte 31 before each. `n` asks for the next argument, `v` for a value, `o` for one that may be there,
+# `u` for what is said when the next argument is not known.
+# The answers: `-` a letter, `+` a name, `:` a value, `=` the value of an option, 0 none there, `.` the
+# end, `!` a value is missing, `?` one was not asked for, `~` what is said.
+#
+# Nothing at all, and values.
+|n\x1e|.\n\x1e
+|n\x1fa\x1fb c\x1f\x1e|:a\n:b c\n:\n.\n\x1e
+# Letters, alone and together.
+|n\x1f-a\x1f-bc\x1e|-a\n-b\n-c\n.\n\x1e
+# A name, and one with a value that is asked for.
+|nvn\x1f--out=x\x1fy\x1e|+out\n=x\n:y\n.\n\x1e
+|nvn\x1f--out\x1fx\x1fy\x1e|+out\n=x\n:y\n.\n\x1e
+# A value that nobody asked for; the next argument is read after it.
+|n\x1f--out=x\x1fy\x1e|+out\n?--out\n x\n:y\n.\n\x1e
+# The value of a letter: what follows it, after an `=` or not, or the next argument.
+|nvn\x1f-ofile\x1fy\x1e|-o\n=file\n:y\n.\n\x1e
+|nvn\x1f-o=file\x1e|-o\n=file\n.\n\x1e
+|nvn\x1f-o\x1ffile\x1e|-o\n=file\n.\n\x1e
+# An `=` after letters that nobody asked for.
+|n\x1f-ab=1\x1fc\x1e|-a\n-b\n?-b\n 1\n:c\n.\n\x1e
+# An `=` right after the `-` is a letter.
+|n\x1f-=a\x1e|-=\n-a\n.\n\x1e
+|nvn\x1f-==a\x1e|-=\n=a\n.\n\x1e
+# A value may begin with `-`, and be `--`.
+|nvn\x1f-n\x1f-5\x1e|-n\n=-5\n.\n\x1e
+|nvn\x1f--n\x1f--\x1f-a\x1e|+n\n=--\n-a\n.\n\x1e
+# No value at the end.
+|nv\x1f--n\x1e|+n\n!--n\n\x1e
+|nv\x1f-n\x1e|-n\n!-n\n\x1e
+|v\x1e|!\n\x1e
+# A value that may be there: only what is joined to the option.
+|non\x1f--color\x1fx\x1e|+color\n0\n:x\n.\n\x1e
+|non\x1f--color=\x1fx\x1e|+color\n=\n:x\n.\n\x1e
+|non\x1f-cx\x1e|-c\n=x\n.\n\x1e
+# What follows `--` are values, also another `--`.
+|n\x1f-a\x1f--\x1f-b\x1f--c=1\x1f--\x1f-\x1e|-a\n:-b\n:--c=1\n:--\n:-\n.\n\x1e
+|nnvn\x1f--\x1f-a\x1f-b\x1fc\x1e|:-a\n:-b\n=c\n.\n\x1e
+# A `-` alone is a value.
+|n\x1f-\x1e|:-\n.\n\x1e
+# Letters of more than a byte.
+|n\x1f-\xc3\xa9a\x1f--\xc3\xa9=b\x1e|-\xc3\xa9\n-a\n+\xc3\xa9\n?--\xc3\xa9\n b\n.\n\x1e
+|nvn\x1f-\xc3\xa9\xc3\xbc\x1e|-\xc3\xa9\n=\xc3\xbc\n.\n\x1e
+# What to tell when nothing is known.
+|u\x1f-ab\x1f--c=1\x1fd\x1e|~invalid option '-a'\n~invalid option '-b'\n~invalid option '--c'\n~unexpected argument for option '--c': "1"\n~unexpected argument "d"\n.\n\x1e
+# An `=` in a value stays there.
+|nvn\x1f--a=b=c\x1e|+a\n=b=c\n.\n\x1e
+# A name that is empty, three dashes.
+|nvn\x1f--=x\x1e|+\n=x\n.\n\x1e
+|n\x1f---a\x1e|+-a\n.\n\x1e

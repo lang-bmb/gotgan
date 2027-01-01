@@ -36,31 +36,14 @@ mod main {
 
     #[effects(alloc, io, nondet)]
     fn main() -> () {
-        let args: Vec<String> = std::env::args();
-        let mut dir: String = String::from(".");
-        let mut given: bool = false;
-        let mut plain: bool = false;
-        let mut rest: Vec<String> = Vec::new();
-        let mut i: usize = 1;
-        while i < args.len()
-            invariant 1 <= i,
-            decreases args.len() - i,
-        {
-            if args[i] == "--package" {
-                if i + 1 >= args.len() || given {
-                    usage();
-                }
-                dir = args[i + 1].clone();
-                given = true;
-                i = i + 2;
-            } else if args[i] == "--no-cache" {
-                plain = true;
-                i = i + 1;
-            } else {
-                rest.push(args[i].clone());
-                i = i + 1;
-            }
-        }
+        let o: options::Options = match options::read(std::env::args()) {
+            Ok(x) => x,
+            Err(why) => { eprint_str("gotgan: "); eprint_str(why.as_str()); eprint_str("\n"); usage(); std::process::exit(2); },
+        };
+        let dir: String = o.dir;
+        let given: bool = o.given;
+        let plain: bool = o.plain;
+        let rest: Vec<String> = o.rest;
         if rest.len() == 0 {
             usage();
         }

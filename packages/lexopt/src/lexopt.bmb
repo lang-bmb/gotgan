@@ -1,0 +1,381 @@
+#[summary("The arguments of a command, one after another: options of one letter, alone or several after one `-`, options with a name after `--`, and values. Nothing is declared before; the program says which options take a value by asking for it")]
+mod lexopt {
+    #[summary("An argument: an option of one letter, one with a name, or a value")]
+    enum Arg { Short(char), Long(String), Value(String) }
+
+    #[summary("`Missing`: the option that is named, or no option, has no value. `Unexpected`: the option has a value that the program did not ask for. `Invalid`: an option, and `Extra`: a value, that the program does not know (`unexpected`). An option is named with its `-` or `--`")]
+    enum Error { Extra(String), Invalid(String), Missing(String), Unexpected(String, String) }
+
+    #[summary("The arguments and how far they are read: `at` of them are, and `mode` says what is left of the last one. 0 nothing, 1 the value from `pos` on, after the `=` of a named option, 2 the letters from `pos` on, 3 nothing, and what follows are values, since `--` was read. `last` is the last option")]
+    #[invariant(sound)]
+    struct Parser { args: Vec<String>, at: usize, pos: usize, mode: u8, last: String }
+
+    #[summary("`s` begins with `--`, and more follows")]
+    spec fn begun(s: &str) -> bool {
+        s.len() > 2 && s.as_bytes()[0] == 45 && s.as_bytes()[1] == 45
+    }
+
+    #[summary("The value of a named option, or an `=` after letters, is left: `next` may not go on")]
+    spec fn blocked(p: &Parser) -> bool {
+        p.mode == 1 || p.mode == 2 && p.pos > 1 && p.pos < p.args[p.at - 1].len() && p.args[p.at - 1].as_bytes()[p.pos] == 61
+    }
+
+    #[summary("`r` is the bytes of `s` from `a` to `b`")]
+    spec fn cut(r: &[u8], s: &[u8], a: usize, b: usize) -> bool {
+        a <= b && b <= s.len() && r.len() == b - a && (forall|k: usize| k < r.len() ==> #[trigger] r[k] == s[a + k])
+    }
+
+    #[summary("A character of `s` begins at `i`, or `s` ends there: the byte before is ASCII, or the byte there is no later one of a character")]
+    spec fn edge(s: &str, i: usize) -> bool {
+        i <= s.len() && (i > 0 && s.as_bytes()[i - 1] < 128 || s.is_char_boundary(i))
+    }
+
+    #[summary("Where the first `=` from `i` on stands, the end when there is none")]
+    spec fn equals(s: &[u8], i: usize) -> usize
+        decreases s.len() - i,
+    {
+        if i >= s.len() || s[i] == 61 {
+            i
+        } else {
+            equals(s, i + 1)
+        }
+    }
+
+    #[summary("How argument `at` is read when no letters are left: a value when options are over, it does not begin with `-`, or is `-`; `--` ends the options; what begins with `--` is a name; the rest are letters")]
+    spec fn fresh(p: &Parser, q: &Parser, r: &Result<Option<Arg>, Error>) -> bool {
+        if p.mode == 3 || p.at >= p.args.len() {
+            took_value(p, p.at, q, r) && q.mode == (if p.mode == 3 { 3 } else { 0 })
+        } else if p.args[p.at].len() < 2 || p.args[p.at].as_bytes()[0] != 45 {
+            took_value(p, p.at, q, r) && q.mode == 0
+        } else if p.args[p.at].as_bytes()[1] != 45 {
+            q.at == p.at + 1 && took_letter(p.args[p.at].as_str(), 1, q, r)
+        } else if p.args[p.at].len() == 2 {
+            took_value(p, p.at + 1, q, r) && q.mode == 3
+        } else {
+            q.at == p.at + 1 && took_name(p.args[p.at].as_bytes(), q, r)
+        }
+    }
+
+    #[summary("The arguments `args`, none of them read. The first is not the name of the program (Rust: `Parser::from_args`)")]
+    #[effects(alloc)]
+    #[uses(given, sound)]
+    fn from_args(args: Vec<String>) -> (r: Parser)
+        ensures given(args.as_slice(), r.args.as_slice()), r.at == 0, r.mode == 0,
+    {
+        Parser { args: args, at: 0, pos: 0, mode: 0, last: String::new() }
+    }
+
+    #[summary("What is left is a value from `i` on: what stands after an `=`, or the letters not read yet")]
+    spec fn from_here(s: &[u8], pos: usize, mode: u8) -> usize {
+        if mode == 2 && pos < s.len() && s[pos] == 61 {
+            pos + 1
+        } else {
+            pos
+        }
+    }
+
+    #[summary("Begins after the first of `args`, which is the name of the program, as `std::env::args` gives it (Rust: `Parser::from_iter`)")]
+    #[effects(alloc)]
+    #[uses(given, sound)]
+    fn from_iter(args: Vec<String>) -> (r: Parser)
+        ensures given(args.as_slice(), r.args.as_slice()), r.mode == 0, r.at == (if args.len() > 0 { 1 } else { 0 }),
+    {
+        let n: usize = if args.len() > 0 {
+            1
+        } else {
+            0
+        };
+        Parser { args: args, at: n, pos: 0, mode: 0, last: String::new() }
+    }
+
+    #[summary("The arguments `b` are those of `a`")]
+    spec fn given(a: &[String], b: &[String]) -> bool {
+        a.len() == b.len() && (forall|i: usize| i < a.len() ==> #[trigger] b[i] == a[i])
+    }
+
+    #[summary("The text of `s` from `a`, 0 or 2, to its first `=` or its end at `b`")]
+    #[effects(alloc)]
+    #[uses(begun, cut)]
+    fn head(s: &str, a: usize, b: usize) -> (r: String)
+        requires begun(s), a == 0 || a == 2, 2 <= b, b <= s.len(), b == s.len() || s.as_bytes()[b] == 61,
+        ensures cut(r.as_bytes(), s.as_bytes(), a, b),
+    {
+        String::from(&s[a..b])
+    }
+
+    spec fn is_equals(s: &[u8], i: usize, r: usize) -> bool {
+        r == equals(s, i) && i <= r && r <= s.len() && (r == s.len() || s[r] == 61)
+    }
+
+    #[summary("`r` is what is left of the argument that is being read, without an `=` before it; none when nothing is")]
+    spec fn left(p: &Parser, r: &Option<String>) -> bool {
+        match r {
+            None => !pending(p),
+            Some(s) => pending(p) && cut(s.as_bytes(), p.args[p.at - 1].as_bytes(), from_here(p.args[p.at - 1].as_bytes(), p.pos, p.mode), p.args[p.at - 1].len()),
+        }
+    }
+
+    #[effects(pure)]
+    #[uses(edge, lettered, std::str::decoded)]
+    fn letter(s: &str, i: usize) -> (r: std::str::Decoded)
+        requires i < s.len(),
+        ensures lettered(s, i, r),
+    {
+        match std::str::decode_utf8(s, i) {
+            None => {},
+            Some(d) => { if d.next <= s.len() && s.is_char_boundary(d.next) { return d; } },
+        }
+        std::str::Decoded { ch: '�', next: s.len() }
+    }
+
+    #[summary("The letter at `i` and where the next one begins. What is no character of a text, which a `&str` does not hold, is U+FFFD to the end")]
+    spec fn lettered(s: &str, i: usize, d: std::str::Decoded) -> bool {
+        edge(s, d.next) && i < d.next && (if std::utf8::seq_len(s.as_bytes(), i) > 0 && i + std::utf8::seq_len(s.as_bytes(), i) <= s.len() && s.is_char_boundary(i + std::utf8::seq_len(s.as_bytes(), i)) { std::str::decoded(Some(d), s, i) } else { d.next == s.len() && u32::from(d.ch) == 65533 })
+    }
+
+    #[summary("The option whose name begins at 2 of the argument that was read last")]
+    #[effects(alloc)]
+    #[uses(cut, edge, is_equals, same, sound, took_name)]
+    fn long(p: &mut Parser) -> (r: Result<Option<Arg>, Error>)
+        requires p.at > 0, p.mode == 0, begun(p.args[p.at - 1].as_str()),
+        ensures same(old(p), p), p.at == old(p).at, took_name(old(p).args[old(p).at - 1].as_bytes(), p, &r),
+    {
+        let a: usize = p.at - 1;
+        let n: usize = sign(p.args[a].as_bytes(), 2);
+        let name: String = head(p.args[a].as_str(), 2, n);
+        p.last = head(p.args[a].as_str(), 0, n);
+        if n < p.args[a].len() {
+            p.pos = n + 1;
+            p.mode = 1;
+        }
+        Ok(Some(Arg::Long(name)))
+    }
+
+    #[summary("What to tell the one who wrote the command (Rust: the `Display` of `Error`; a value stands between quotes as it is)")]
+    #[effects(alloc)]
+    fn message(e: &Error) -> String {
+        let mut s: String = String::new();
+        match e {
+            Error::Extra(v) => { s.push_str("unexpected argument \""); s.push_str(v.as_str()); s.push('"'); },
+            Error::Invalid(o) => { s.push_str("invalid option '"); s.push_str(o.as_str()); s.push('\''); },
+            Error::Missing(o1) => { s.push_str("missing argument"); if o1.len() > 0 { s.push_str(" for option '"); s.push_str(o1.as_str()); s.push('\''); } },
+            Error::Unexpected(o2, v1) => { s.push_str("unexpected argument for option '"); s.push_str(o2.as_str()); s.push_str("': \""); s.push_str(v1.as_str()); s.push('"'); },
+        }
+        s
+    }
+
+    #[summary("The next argument: none at the end. An error when the one before has a value that was not asked for (Rust: `Parser::next`)")]
+    #[effects(alloc)]
+    #[uses(begun, blocked, edge, fresh, left, pending, refused, same, sound, stepped)]
+    fn next(p: &mut Parser) -> (r: Result<Option<Arg>, Error>)
+        ensures stepped(old(p), p, &r),
+    {
+        if p.mode == 1 || p.mode == 2 && p.pos > 1 && p.pos < p.args[p.at - 1].len() && p.args[p.at - 1].as_bytes()[p.pos] == b'=' {
+            let v: String = tail(p.args[p.at - 1].as_str(), p.pos, p.mode);
+            p.mode = 0;
+            return Err(Error::Unexpected(p.last.clone(), v));
+        }
+        if p.mode == 2 {
+            if p.pos < p.args[p.at - 1].len() {
+                return one(p);
+            }
+            p.mode = 0;
+        }
+        if p.mode == 3 || p.at >= p.args.len() || p.args[p.at].len() < 2 || p.args[p.at].as_bytes()[0] != b'-' {
+            return plain(p);
+        }
+        let two: bool = p.args[p.at].as_bytes()[1] == b'-';
+        let whole: bool = p.args[p.at].len() == 2;
+        p.at = p.at + 1;
+        if !two {
+            p.pos = 1;
+            p.mode = 2;
+            return one(p);
+        }
+        if whole {
+            p.mode = 3;
+            return plain(p);
+        }
+        long(p)
+    }
+
+    #[summary("The next letter of the argument that was read last")]
+    #[effects(alloc)]
+    #[uses(edge, lettered, same, sound, took_letter)]
+    fn one(p: &mut Parser) -> (r: Result<Option<Arg>, Error>)
+        requires p.mode == 2, p.pos < p.args[p.at - 1].len(),
+        ensures same(old(p), p), p.at == old(p).at, took_letter(old(p).args[old(p).at - 1].as_str(), old(p).pos, p, &r),
+    {
+        let d: std::str::Decoded = letter(p.args[p.at - 1].as_str(), p.pos);
+        p.pos = d.next;
+        p.last = short(d.ch);
+        Ok(Some(Arg::Short(d.ch)))
+    }
+
+    #[summary("The value that belongs to the option that was read last: what stands after an `=`, or the letters not read yet. None when nothing is left: the next argument is not taken (Rust: `Parser::optional_value`)")]
+    #[effects(alloc)]
+    #[uses(left, pending, same, sound, taken)]
+    fn optional_value(p: &mut Parser) -> (r: Option<String>)
+        ensures taken(old(p), p, &r),
+    {
+        if p.mode == 1 || p.mode == 2 && p.pos < p.args[p.at - 1].len() {
+            let v: String = tail(p.args[p.at - 1].as_str(), p.pos, p.mode);
+            p.mode = 0;
+            return Some(v);
+        }
+        if p.mode == 2 {
+            p.mode = 0;
+        }
+        None
+    }
+
+    #[summary("Something is left of the argument that is being read: a value, or letters")]
+    spec fn pending(p: &Parser) -> bool {
+        p.mode == 1 || p.mode == 2 && p.pos < p.args[p.at - 1].len()
+    }
+
+    #[effects(alloc)]
+    #[uses(cut, same, sound, took_value)]
+    fn plain(p: &mut Parser) -> (r: Result<Option<Arg>, Error>)
+        requires p.mode == 0 || p.mode == 3,
+        ensures same(old(p), p), took_value(old(p), old(p).at, p, &r), p.mode == old(p).mode,
+    {
+        if p.at >= p.args.len() {
+            return Ok(None);
+        }
+        let v: String = p.args[p.at].clone();
+        p.at = p.at + 1;
+        Ok(Some(Arg::Value(v)))
+    }
+
+    #[summary("The value that is left was not asked for")]
+    spec fn refused(p: &Parser, q: &Parser, r: &Result<Option<Arg>, Error>) -> bool {
+        match r {
+            Ok(o) => false,
+            Err(e) => match e { Error::Extra(_) => false, Error::Invalid(_) => false, Error::Missing(w) => false, Error::Unexpected(w, v) => q.mode == 0 && q.at == p.at && cut(v.as_bytes(), p.args[p.at - 1].as_bytes(), from_here(p.args[p.at - 1].as_bytes(), p.pos, p.mode), p.args[p.at - 1].len()), },
+        }
+    }
+
+    #[summary("The arguments and what is read of them: nothing but the place changed")]
+    spec fn same(p: &Parser, q: &Parser) -> bool {
+        q.args.len() == p.args.len() && (forall|k: usize| k < p.args.len() ==> #[trigger] q.args[k] == p.args[k])
+    }
+
+    #[summary("The name of the option `c`: `-c`")]
+    #[effects(alloc)]
+    fn short(c: char) -> (r: String) {
+        let mut s: String = String::from("-");
+        s.push(c);
+        s
+    }
+
+    #[effects(pure)]
+    #[uses(equals, is_equals)]
+    fn sign(s: &[u8], i: usize) -> (r: usize)
+        requires i <= s.len(),
+        ensures is_equals(s, i, r),
+    {
+        let mut j: usize = i;
+        while j < s.len() && s[j] != b'='
+            invariant i <= j, j <= s.len(), equals(s, i) == equals(s, j),
+            decreases s.len() - j,
+        {
+            j = j + 1;
+        }
+        j
+    }
+
+    spec fn sound(p: &Parser) -> bool {
+        p.at <= p.args.len() && p.mode <= 3 && (p.mode == 1 || p.mode == 2 ==> p.at > 0 && p.pos > 0 && edge(p.args[p.at - 1].as_str(), p.pos))
+    }
+
+    #[summary("What `next` gives: a letter when some are left, an error when a value is, and else what the next argument is")]
+    spec fn stepped(p: &Parser, q: &Parser, r: &Result<Option<Arg>, Error>) -> bool {
+        same(p, q) && (if blocked(p) { refused(p, q, r) } else if pending(p) { q.at == p.at && took_letter(p.args[p.at - 1].as_str(), p.pos, q, r) } else { fresh(p, q, r) })
+    }
+
+    #[effects(alloc)]
+    #[uses(cut, edge, from_here)]
+    fn tail(s: &str, pos: usize, mode: u8) -> (r: String)
+        requires edge(s, pos),
+        ensures cut(r.as_bytes(), s.as_bytes(), from_here(s.as_bytes(), pos, mode), s.len()),
+    {
+        if mode == 2 && pos < s.len() && s.as_bytes()[pos] == b'=' {
+            return String::from(&s[pos + 1..s.len()]);
+        }
+        String::from(&s[pos..s.len()])
+    }
+
+    #[summary("What is left is taken, and nothing of it is left")]
+    spec fn taken(p: &Parser, q: &Parser, r: &Option<String>) -> bool {
+        same(p, q) && q.at == p.at && left(p, r) && q.mode == (if p.mode == 3 { 3 } else { 0 })
+    }
+
+    #[summary("The letter at `pos` of argument `a` is read")]
+    spec fn took_letter(s: &str, pos: usize, q: &Parser, r: &Result<Option<Arg>, Error>) -> bool {
+        match r {
+            Ok(o) => match o { None => false, Some(g) => match g { Arg::Short(c) => q.mode == 2 && lettered(s, pos, std::str::Decoded { ch: *c, next: q.pos }), Arg::Long(n) => false, Arg::Value(v) => false, }, },
+            Err(e) => false,
+        }
+    }
+
+    #[summary("The name of an option is read from `s`: what stands after `--`, up to an `=`. A value is left when there is one")]
+    spec fn took_name(s: &[u8], q: &Parser, r: &Result<Option<Arg>, Error>) -> bool {
+        match r {
+            Ok(o) => match o { None => false, Some(g) => match g { Arg::Short(c) => false, Arg::Long(n) => cut(n.as_bytes(), s, 2, equals(s, 2)) && (if equals(s, 2) < s.len() { q.mode == 1 && q.pos == equals(s, 2) + 1 } else { q.mode == 0 }), Arg::Value(v) => false, }, },
+            Err(e) => false,
+        }
+    }
+
+    #[summary("The next argument is a value as it stands, or there is none")]
+    spec fn took_value(p: &Parser, at: usize, q: &Parser, r: &Result<Option<Arg>, Error>) -> bool {
+        match r {
+            Ok(o) => match o { None => at == p.args.len() && q.at == at, Some(g) => match g { Arg::Short(c) => false, Arg::Long(n) => false, Arg::Value(v) => at < p.args.len() && q.at == at + 1 && cut(v.as_bytes(), p.args[at].as_bytes(), 0, p.args[at].len()), }, },
+            Err(e) => false,
+        }
+    }
+
+    #[summary("The error for an argument that the program does not know (Rust: `Arg::unexpected`)")]
+    #[effects(alloc)]
+    #[uses(cut, unknown)]
+    fn unexpected(a: Arg) -> (r: Error)
+        ensures unknown(&a, &r),
+    {
+        match a {
+            Arg::Short(c) => { let mut s: String = String::from("-"); s.push(c); Error::Invalid(s) },
+            Arg::Long(n) => { let mut s1: String = String::from("--"); s1.push_str(n.as_str()); Error::Invalid(s1) },
+            Arg::Value(v) => Error::Extra(v),
+        }
+    }
+
+    spec fn unknown(a: &Arg, r: &Error) -> bool {
+        match a {
+            Arg::Short(c) => match r { Error::Extra(_) => false, Error::Invalid(s) => s.len() > 1 && s.as_bytes()[0] == 45, Error::Missing(_) => false, Error::Unexpected(_, _) => false, },
+            Arg::Long(n) => match r { Error::Extra(_) => false, Error::Invalid(s1) => s1.len() == n.len() + 2 && s1.as_bytes()[0] == 45 && s1.as_bytes()[1] == 45 && cut(n.as_bytes(), s1.as_bytes(), 2, s1.len()), Error::Missing(_) => false, Error::Unexpected(_, _) => false, },
+            Arg::Value(v) => match r { Error::Extra(w) => *w == *v, Error::Invalid(_) => false, Error::Missing(_) => false, Error::Unexpected(_, _) => false, },
+        }
+    }
+
+    #[summary("The value of the option that was read last: what is left, or else the next argument, also one that begins with `-`. An error at the end (Rust: `Parser::value`)")]
+    #[effects(alloc)]
+    #[uses(cut, left, pending, same, sound, taken, valued)]
+    fn value(p: &mut Parser) -> (r: Result<String, Error>)
+        ensures valued(old(p), p, &r),
+    {
+        match optional_value(p) {
+            None => {},
+            Some(v) => { return Ok(v); },
+        }
+        if p.at >= p.args.len() {
+            return Err(Error::Missing(p.last.clone()));
+        }
+        let v1: String = p.args[p.at].clone();
+        p.at = p.at + 1;
+        Ok(v1)
+    }
+
+    #[summary("A value is what is left, or else the next argument, whatever it is; an error at the end")]
+    spec fn valued(p: &Parser, q: &Parser, r: &Result<String, Error>) -> bool {
+        same(p, q) && q.mode == (if p.mode == 3 { 3 } else { 0 }) && (match r { Ok(v) => if pending(p) { q.at == p.at && cut(v.as_bytes(), p.args[p.at - 1].as_bytes(), from_here(p.args[p.at - 1].as_bytes(), p.pos, p.mode), p.args[p.at - 1].len()) } else { p.at < p.args.len() && q.at == p.at + 1 && cut(v.as_bytes(), p.args[p.at].as_bytes(), 0, p.args[p.at].len()) }, Err(e) => !pending(p) && p.at == p.args.len() && q.at == p.at, })
+    }
+}

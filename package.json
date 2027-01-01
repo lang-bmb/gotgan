@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "summary": "The package manager of BMB: reads a package's declaration and checks, proves, tests and builds the package with the compiler",
   "licence": "MIT",
-  "units": ["add", "cases", "commands", "compat", "decl", "edition", "format", "main", "nearest", "pack", "resolve", "skeleton", "text", "tool", "unpack"],
+  "units": ["add", "cases", "commands", "compat", "decl", "edition", "format", "main", "nearest", "options", "pack", "resolve", "skeleton", "text", "tool", "unpack"],
   "deps": {
     "std": ["bytes", "json", "num", "sha256", "str", "utf8"],
     "packages": {
@@ -11,6 +11,7 @@
       "glob": { "path": "packages/glob", "version": "0.2", "sha256": "8600957545423c218318684a89857b954615d411d84edb6b7ff9f66c4abcc68f" },
       "gzip": { "path": "packages/gzip", "version": "0.2", "sha256": "ca23ed784264a84aa8328fa711041ed66bb27a2b0f331feec782c6ce7c3d539d" },
       "inflate": { "path": "packages/inflate", "version": "0.1", "sha256": "0e25261843392b9ac1783346121a49ea3d81083456c4ef708a57559923ef840d" },
+      "lexopt": { "path": "packages/lexopt", "version": "0.1", "sha256": "db4145e7779a13e03cf81ccd04b47901abbdf943bcb0717625b8ecbf8bbf1f43" },
       "semver": { "path": "packages/semver", "version": "0.1", "sha256": "8fc3479cf93e8b31c6f1333738c04de93e02bc5a6072956d098c32f8504d405a" },
       "similar": { "path": "packages/similar", "version": "0.1", "sha256": "645a78a102d92bee064ebe0a04bfaa6fad5fe40ab252e69e1b80c05ece97a388" },
       "strsim": { "path": "packages/strsim", "version": "0.2", "sha256": "bd789770219e0f1a324a51a6601b57e28c2570332d6223415846c5e67d6fd5de" },

@@ -1,0 +1,20 @@
+{
+  "name": "lexopt",
+  "version": "0.1.0",
+  "summary": "The arguments of a command line read one after another: letters after `-`, names after `--`, their values, and what stands for itself",
+  "licence": "MIT",
+  "units": ["lexopt"],
+  "deps": {
+    "std": ["bytes", "str", "utf8"]
+  },
+  "tests": [
+    { "units": ["driver"], "cases": ["cases.txt", "reference.txt"], "format": "args|stdin|stdout" }
+  ],
+  "origin": {
+    "crate": "lexopt",
+    "version": "0.3.2",
+    "repository": "https://github.com/blyxxyz/lexopt",
+    "commit": "f52c6a620b59dcadb01701c039cd4b270e2d5966",
+    "licence": "MIT"
+  }
+}

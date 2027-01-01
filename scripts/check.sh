@@ -219,6 +219,12 @@ expect 2 'usage' check extra
 expect 2 'usage' new
 expect 2 'usage' --package
 expect 2 'usage' check --no-cache
+expect 2 'missing argument for option .--package' check --package
+expect 2 'invalid option .--package' --package a --package b check
+expect 2 'invalid option .--pakage' --pakage a check
+expect 2 'invalid option .-v' check -v
+expect 2 'unexpected argument for option .--no-cache' --no-cache=yes verify
+expect 2 'usage' -- --package . check
 expect 2 'usage' fmt --no-cache
 expect 2 'usage' new other --no-cache
 expect 2 'usage' compat a

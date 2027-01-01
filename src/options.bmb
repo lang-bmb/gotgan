@@ -1,0 +1,42 @@
+#[summary("The command line of gotgan: its options, in any place, and the command with what it is given")]
+mod options {
+    #[summary("`dir` is the package's directory, `given` when `--package` named it; `plain` is `--no-cache`; `rest` is the command and what follows it")]
+    struct Options { dir: String, given: bool, plain: bool, rest: Vec<String> }
+
+    #[summary("More than the number of the options and the values in `args`")]
+    #[effects(pure)]
+    fn most(args: &[String]) -> (r: usize)
+        ensures r > 0,
+    {
+        let mut n: usize = 1;
+        for i in 0..args.len()
+            invariant n > 0,
+        {
+            n = n.saturating_add(args[i].len()).saturating_add(1);
+        }
+        n
+    }
+
+    #[summary("Reads the arguments, the first of which is the program's name, or says what is wrong with them")]
+    #[effects(alloc)]
+    fn read(args: Vec<String>) -> (r: Result<Options, String>) {
+        let mut o: Options = Options { dir: String::from("."), given: false, plain: false, rest: Vec::new() };
+        let mut left: usize = most(args.as_slice());
+        let mut p: lexopt::Parser = lexopt::from_iter(args);
+        while left > 0
+            decreases left,
+        {
+            left = left - 1;
+            let a: lexopt::Arg = match lexopt::next(&mut p) {
+                Ok(n) => match n { None => { return Ok(o); }, Some(b) => b, },
+                Err(e) => { return Err(lexopt::message(&e)); },
+            };
+            match a {
+                lexopt::Arg::Short(c) => { return Err(lexopt::message(&lexopt::unexpected(lexopt::Arg::Short(c)))); },
+                lexopt::Arg::Long(name) => { if name == "no-cache" { o.plain = true; } else if name == "package" && !o.given { match lexopt::value(&mut p) { Ok(dir) => { o.dir = dir; o.given = true; }, Err(e1) => { return Err(lexopt::message(&e1)); }, } } else { return Err(lexopt::message(&lexopt::unexpected(lexopt::Arg::Long(name)))); } },
+                lexopt::Arg::Value(v) => { o.rest.push(v); },
+            }
+        }
+        Ok(o)
+    }
+}
