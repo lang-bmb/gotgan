@@ -3,8 +3,8 @@ mod tool {
     #[summary("What gotgan reads of one row of bmb weaken: the definition, the verdict, how the new effects relate to the old ones, and why the verdict is not better: the clauses lost with their counterexamples, the clauses not decided, or the compiler's reason")]
     struct Compared { def: String, verdict: String, effects: String, why: String }
 
-    #[summary("What gotgan reads of one row of bmb reads: the definition and the paths of what its proof reads as a callee or a type, and those of the specifications it reads, which its own contract names or a callee's contract brings with it")]
-    struct Reads { def: String, paths: Vec<String>, specs: Vec<String> }
+    #[summary("What gotgan reads of one row of bmb reads: the definition, the paths of what its proof reads as a callee, those of the types of packages that it reads (a type of the standard library is among the paths), and those of the specifications it reads, which its own contract names or a callee's contract brings with it")]
+    struct Reads { def: String, paths: Vec<String>, types: Vec<String>, specs: Vec<String> }
 
     #[summary("What gotgan reads of one row of the compiler: the line itself, def names the definition, and code is set on a diagnostic. A member that is missing reads as empty text or 0")]
     struct Row { line: String, def: String, code: String, status: String, obligations: u64, rlimit: u64, rlimit_max: u64, trust: String, termination: String, escapes: u64 }
@@ -176,6 +176,7 @@ mod tool {
             return None;
         }
         let mut paths: Vec<String> = Vec::new();
+        let mut types: Vec<String> = Vec::new();
         let mut specs: Vec<String> = Vec::new();
         let a: usize = d.member(t, 0, "reads")?;
         if d.kind(a) != 5 {
@@ -189,11 +190,11 @@ mod tool {
         {
             match d.member(t, c, "kind") {
                 None => {},
-                Some(kn) => { let code: bool = d.raw_is(t, kn, "callee") || d.raw_is(t, kn, "type"); if code || d.raw_is(t, kn, "spec") { match d.member(t, c, "path") { None => {}, Some(pn) => match d.string_value(t, pn) { None => {}, Some(x) => { if code { paths.push(x); } else { specs.push(x); } }, }, } } },
+                Some(kn) => { let code: bool = d.raw_is(t, kn, "callee"); let shape: bool = d.raw_is(t, kn, "type"); if code || shape || d.raw_is(t, kn, "spec") { match d.member(t, c, "path") { None => {}, Some(pn) => match d.string_value(t, pn) { None => {}, Some(x) => { if code || shape && std::str::starts_with(x.as_str(), "std::") { paths.push(x); } else if shape { types.push(x); } else { specs.push(x); } }, }, } } },
             }
             c = d.next(c);
         }
-        Some(Reads { def: def, paths: paths, specs: specs })
+        Some(Reads { def: def, paths: paths, types: types, specs: specs })
     }
 
     #[summary("The row of the line t, none when it is not a JSON object in UTF-8")]

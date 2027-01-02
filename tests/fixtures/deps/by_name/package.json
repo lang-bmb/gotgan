@@ -1,0 +1,16 @@
+{
+  "name": "by_name",
+  "version": "0.1.0",
+  "summary": "A fixture of gotgan",
+  "units": [
+    "by_name"
+  ],
+  "deps": {
+    "std": [],
+    "packages": {
+      "shape_box": {
+        "path": "../shape_box"
+      }
+    }
+  }
+}

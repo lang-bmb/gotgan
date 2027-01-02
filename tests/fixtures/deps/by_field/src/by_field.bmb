@@ -1,0 +1,10 @@
+#[summary("Reads a field of a type of the package shape, which it reaches through shape_box and does not name")]
+mod by_field {
+    #[summary("The number in b")]
+    #[effects(pure)]
+    fn number(b: &shape_box::Box1) -> (r: u64)
+        ensures r == b.s.n,
+    {
+        b.s.n
+    }
+}

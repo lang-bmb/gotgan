@@ -1,0 +1,5 @@
+#[summary("A type that other packages hold")]
+mod shape {
+    #[summary("A number")]
+    struct Shape { n: u64 }
+}

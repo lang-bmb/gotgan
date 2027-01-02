@@ -187,6 +187,8 @@ expect 2 'the dependency `user` of `uses_exe` .*has executables' --package "$dep
 expect 2 'the unit `ab_c` is a unit of both `ab` and `ab_c`' --package "$deps/clash" check
 expect 2 'the package `twice` is reached at two directories' --package "$deps/diamond_bad" verify
 expect 1 'the units of `ta_skip` use the package `tc`, which its deps.packages does not declare' --package "$deps/ta_skip" verify
+expect 0 '"packages":\["shape_box","shape"\],"ok":true' --package "$deps/by_field" verify
+expect 1 'the units of `by_name` use the package `shape`, which its deps.packages does not declare' --package "$deps/by_name" verify
 expect 1 '`unused` declares the package `twice` in deps.packages, but its units use nothing of it' --package "$deps/unused" verify
 expect 1 '"escapes":1,.*"packages":\["esc_lib"\],"ok":false' --package "$deps/esc_user" verify
 expect 1 '`twice` is not a unit of this package or of a package in its deps.packages' --package "$deps/undeclared" check

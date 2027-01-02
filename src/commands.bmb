@@ -208,20 +208,31 @@ mod commands {
         let mut stds: Vec<Vec<String>> = empties(nodes.len());
         let mut named: Vec<Vec<String>> = empties(nodes.len());
         let mut named_stds: Vec<Vec<String>> = empties(nodes.len());
+        let mut shapes: Vec<Vec<String>> = empties(nodes.len());
         let mut sfrom: Vec<String> = Vec::new();
         let mut sto: Vec<String> = Vec::new();
         let mut nfrom: Vec<String> = Vec::new();
         let mut nto: Vec<String> = Vec::new();
         for k in 0..rs.len()
-            invariant calls.len() == nodes.len(), stds.len() == nodes.len(), named.len() == nodes.len(), named_stds.len() == nodes.len(),
+            invariant calls.len() == nodes.len(), stds.len() == nodes.len(), named.len() == nodes.len(), named_stds.len() == nodes.len(), shapes.len() == nodes.len(),
         {
             uses_of(nodes, rs[k].def.as_str(), rs[k].paths.as_slice(), &mut calls, &mut stds, &mut sfrom, &mut sto);
             uses_of(nodes, rs[k].def.as_str(), rs[k].specs.as_slice(), &mut named, &mut named_stds, &mut nfrom, &mut nto);
+            uses_of(nodes, rs[k].def.as_str(), rs[k].types.as_slice(), &mut shapes, &mut named_stds, &mut nfrom, &mut nto);
         }
         let mut ok: bool = true;
         for v in 0..nodes.len()
-            invariant calls.len() == nodes.len(), stds.len() == nodes.len(), named.len() == nodes.len(), named_stds.len() == nodes.len(),
+            invariant calls.len() == nodes.len(), stds.len() == nodes.len(), named.len() == nodes.len(), named_stds.len() == nodes.len(), shapes.len() == nodes.len(),
         {
+            for k in 0..shapes[v].len()
+                invariant v < nodes.len(), calls.len() == nodes.len(), named.len() == nodes.len(), shapes.len() == nodes.len(),
+            {
+                if says(&nodes[v], nodes, shapes[v][k].as_str()) {
+                    add_once(&mut calls[v], shapes[v][k].as_str());
+                } else {
+                    add_once(&mut named[v], shapes[v][k].as_str());
+                }
+            }
             for k in 0..calls[v].len()
                 invariant v < nodes.len(), calls.len() == nodes.len(),
             {
@@ -234,7 +245,7 @@ mod commands {
                 invariant v < nodes.len(), calls.len() == nodes.len(), named.len() == nodes.len(),
             {
                 match decl::position(calls[v].as_slice(), nodes[v].deps[k].as_str()) {
-                    None => { if !holds(named[v].as_slice(), nodes[v].deps[k].as_str()) && !beneath(nodes, v, nodes[v].deps[k].as_str()) { ok = false; eprint_str(text::cat5("gotgan: verify: `", nodes[v].name.as_str(), "` declares the package `", nodes[v].deps[k].as_str(), "` in deps.packages, but its units use nothing of it, and no other package depends on it\n").as_str()); } },
+                    None => { if !holds(named[v].as_slice(), nodes[v].deps[k].as_str()) && !beneath(nodes, v, nodes[v].deps[k].as_str()) && !says(&nodes[v], nodes, nodes[v].deps[k].as_str()) { ok = false; eprint_str(text::cat5("gotgan: verify: `", nodes[v].name.as_str(), "` declares the package `", nodes[v].deps[k].as_str(), "` in deps.packages, but its units use nothing of it, and no other package depends on it\n").as_str()); } },
                     Some(j) => {},
                 }
             }
@@ -498,6 +509,41 @@ mod commands {
             }
         }
         true
+    }
+
+    #[summary("Whether a unit of the package p names a unit of the package name of the closure nodes: `unit::` stands in its file where no longer name ends. A file that can not be read names it")]
+    #[effects(alloc, io, nondet)]
+    fn says(p: &resolve::Node, nodes: &[resolve::Node], name: &str) -> bool {
+        for u in 0..p.units.len() {
+            let f: String = text::cat4(p.dir.as_str(), "/src/", p.units[u].as_str(), ".bmb");
+            let t: Vec<u8> = match std::fs::read(f.as_str()) {
+                Ok(b) => b,
+                Err(e) => { return true; },
+            };
+            for w in 0..nodes.len() {
+                if nodes[w].name == name {
+                    for m in 0..nodes[w].units.len()
+                        invariant w < nodes.len(),
+                    {
+                        if stands(t.as_slice(), text::cat2(nodes[w].units[m].as_str(), "::").as_bytes()) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    #[summary("Whether p stands in t behind a byte that no name holds, or at the beginning")]
+    #[effects(pure)]
+    fn stands(t: &[u8], p: &[u8]) -> bool {
+        for i in 0..t.len() {
+            if p.len() <= t.len() - i && std::bytes::starts_at(t, p, i) && (i == 0 || t[i - 1] != 95 && !(48 <= t[i - 1] && t[i - 1] <= 57) && !(65 <= t[i - 1] && t[i - 1] <= 90) && !(97 <= t[i - 1] && t[i - 1] <= 122)) {
+                return true;
+            }
+        }
+        false
     }
 
     #[summary("The standard library units reached from the units direct, following the calls between standard library units (the edge k goes from sfrom[k] to sto[k]), into out")]

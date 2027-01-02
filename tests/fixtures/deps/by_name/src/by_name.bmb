@@ -1,0 +1,18 @@
+#[summary("Names a type of the package shape, which it does not declare")]
+mod by_name {
+    #[summary("The number in b")]
+    #[effects(pure)]
+    fn boxed(b: &shape_box::Box1) -> (r: u64)
+        ensures r == b.s.n,
+    {
+        number(&b.s)
+    }
+
+    #[summary("The number in s")]
+    #[effects(pure)]
+    fn number(s: &shape::Shape) -> (r: u64)
+        ensures r == s.n,
+    {
+        s.n
+    }
+}

@@ -1,0 +1,5 @@
+#[summary("Holds a type of another package")]
+mod shape_box {
+    #[summary("A shape")]
+    struct Box1 { s: shape::Shape }
+}
