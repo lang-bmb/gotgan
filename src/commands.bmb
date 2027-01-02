@@ -755,10 +755,11 @@ mod commands {
         }
     }
 
-    #[summary("gotgan verify: bmb verify on the files of the package and its dependencies' closure, whose rows also say which definitions have escape hatches or unproved termination, and bmb reads for what each package uses. Fails when a definition is not proved, when any definition (the dependencies' and the standard library's included) has an escape hatch (assume, #[external_body]), a trust level assumed or external, or termination: unproved, or when a package of the closure does not declare exactly what its units use (declared_exactly). The result row gives the definitions proved (the package's, its dependencies' and the standard library's), the package's obligations and rlimit, the counts that must be 0, the standard library units the package's units reach and the packages it reaches")]
+    #[summary("gotgan verify: bmb verify on the files of the package and its dependencies' closure, whose rows also say which definitions have escape hatches or unproved termination, and bmb reads, asked first, for what each package uses: a wrong declaration is said before the proof, which may take minutes. Fails when a definition is not proved, when any definition (the dependencies' and the standard library's included) has an escape hatch (assume, #[external_body]), a trust level assumed or external, or termination: unproved, or when a package of the closure does not declare exactly what its units use (declared_exactly). The result row gives the definitions proved (the package's, its dependencies' and the standard library's), the package's obligations and rlimit, the counts that must be 0, the standard library units the package's units reach and the packages it reaches")]
     #[effects(alloc, io, nondet)]
     fn verify(p: &decl::Package, nodes: &[resolve::Node], cache: &str) -> bool {
         let fs: Vec<String> = closure_files(nodes);
+        let declared: bool = declared_exactly(nodes, fs.as_slice());
         let w: Vec<String> = cached("verify", cache);
         let o: std::process::Output = tool::bmb(args_with(w.as_slice(), fs.as_slice()).as_slice());
         tool::eprint_bytes(o.stderr.as_slice());
@@ -805,7 +806,6 @@ mod commands {
             }
         }
         let proved: bool = o.status == 0 && defs > 0 && unproved == 0;
-        let declared: bool = proved && declared_exactly(nodes, fs.as_slice());
         let ok: bool = proved && trusted == 0 && endless == 0 && escapes == 0 && declared;
         let mut r: String = text::row("verify");
         text::put_str(&mut r, "package", p.name.as_str());
